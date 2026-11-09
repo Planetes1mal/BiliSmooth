@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '../..'), version = require('../../package.
 const args = process.argv.slice(2), option = name => args.find(value => value.startsWith('--' + name + '='))?.slice(name.length + 3);
 if (require.main === module && args.includes('--help')) {
   console.log('node scripts/check-cdn.cjs --label=unique-run [--auth] [--url=https://www.bilibili.com/video/BV.../] [--quality=4k] [--hosts=host,host] [--include-source-hosts] [--rounds=2] [--bytes=2097152] [--offset=random]');
-  console.log('node scripts/check-cdn.cjs --parallel --label=unique-run [--auth] [--url=...] [--quality=4k] --hosts=host,host[,host] [--rounds=3] [--arm-bytes=4194304]');
+  console.log('node scripts/check-cdn.cjs --parallel [--adaptive] --label=unique-run [--auth] [--url=...] [--quality=4k] --hosts=host,host[,host] [--rounds=3] [--arm-bytes=4194304] [--chunk-bytes=262144]');
   process.exit(0);
 }
 const target = new URL(option('url') || 'https://www.bilibili.com/video/BV1rp4y1e745/');
@@ -39,11 +39,22 @@ const parallel = args.includes('--parallel'), armBytes = Number(option('arm-byte
 if (parallel && (hosts.length < 2 || hosts.length > 3)) throw Error('--parallel needs 2 or 3 --hosts');
 if (parallel && (!Number.isInteger(armBytes) || armBytes < 1048576 || armBytes > 8388608)) throw Error('--arm-bytes must be 1–8 MiB');
 if (parallel && includeSourceHosts) throw Error('--parallel takes its hosts from --hosts only');
-const parallelArms = () => [...hosts.map(host => ({ name: `single:${host}`, hosts: [host] })),
-  { name: `split2:${hosts[0]}+${hosts[1]}`, hosts: hosts.slice(0, 2) },
-  ...(hosts.length === 3 ? [{ name: `split3:${hosts.join('+')}`, hosts: [...hosts] }] : []),
-  { name: `same3:${hosts[0]}`, hosts: [hosts[0], hosts[0], hosts[0]] }];
-let plannedBytes = parallel ? (parallelArms().length * rounds + 2) * armBytes + 1 : (hosts.length * rounds + 1) * maxBytes + (offsetMode === 'random' ? 1 : 0);
+// --adaptive replaces the equal splits with a chunk scheduler (measureAdaptiveInBrowser): one lane per host, or two
+// lanes on the first host and one on each other host.
+const adaptive = parallel && args.includes('--adaptive'), chunkBytes = Number(option('chunk-bytes') || 262144);
+if (adaptive && (!Number.isInteger(chunkBytes) || chunkBytes < 262144 || chunkBytes > armBytes / 2)) throw Error('--chunk-bytes must be 256 KiB to half of --arm-bytes');
+const parallelArms = () => adaptive
+  ? [...hosts.map(host => ({ name: `single:${host}`, kind: 'split', hosts: [host] })),
+    { name: `adaptive:${hosts.join('+')}`, kind: 'adaptive', hosts: [...hosts] },
+    { name: `adaptive2:${hosts.join('+')}`, kind: 'adaptive', hosts: [hosts[0], ...hosts] }]
+  : [...hosts.map(host => ({ name: `single:${host}`, kind: 'split', hosts: [host] })),
+    { name: `split2:${hosts[0]}+${hosts[1]}`, kind: 'split', hosts: hosts.slice(0, 2) },
+    ...(hosts.length === 3 ? [{ name: `split3:${hosts.join('+')}`, kind: 'split', hosts: [...hosts] }] : []),
+    { name: `same3:${hosts[0]}`, kind: 'split', hosts: [hosts[0], hosts[0], hosts[0]] }];
+// An adaptive arm may read each lane's last chunk twice (end-game duplicates), so it budgets one extra chunk per lane.
+const armBudget = arm => arm.kind === 'adaptive' ? armBytes + arm.hosts.length * chunkBytes : armBytes;
+let plannedBytes = parallel ? parallelArms().reduce((sum, arm) => sum + armBudget(arm), 0) * rounds + armBytes + (armBytes + hosts.length * chunkBytes) + 1
+  : (hosts.length * rounds + 1) * maxBytes + (offsetMode === 'random' ? 1 : 0);
 if (plannedBytes > 100 * 1048576) throw Error('Planned reference + candidate traffic exceeds 100 MiB; reduce --hosts, --rounds or --bytes');
 const directory = require.main === module ? createEvidenceOutput({ root, suite: 'cdn' }) : null;
 const report = { version, startedAt: new Date().toISOString(), page: target.origin + target.pathname,
@@ -248,6 +259,77 @@ async function measureParallelInBrowser({ parts, timeoutMs }) {
   }
   return { wallMs, sha256, parts: results.map(({ chunks, ...result }, index) => ({ host: new URL(parts[index].url).hostname, offset: parts[index].offset, ...result })) };
 }
+// Chunk scheduler: each lane (one connection to one host) takes the next bytes when it is free. A lane's first chunk is
+// chunkBytes; after that it takes about targetMs of its own measured rate, so a fast lane takes the rest in one request
+// instead of paying a first-byte wait per chunk, and a slow lane keeps small chunks. A lane slower than the best by retireFactor stops after its chunk. When no chunk is
+// left, a free lane also fetches a chunk still in flight elsewhere (end game); the first complete copy wins and the
+// other is cancelled. Only host names leave the page.
+async function measureAdaptiveInBrowser({ lanes, offset, bytes, chunkBytes, timeoutMs, retireFactor, targetMs = 1500 }) {
+  const hex = buffer => [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  const started = performance.now(), deadline = started + timeoutMs, chunks = [];
+  const state = lanes.map((lane, id) => ({ ...lane, id, bytes: 0, busyMs: 0, won: 0, retired: false, errors: 0 }));
+  let cursor = 0, receivedBytes = 0, duplicates = 0, cancelled = 0;
+  const rate = lane => lane.busyMs > 0 ? lane.bytes / lane.busyMs : 0;
+  function allocate(lane) {
+    if (cursor >= bytes) return null;
+    const size = Math.min(bytes - cursor, Math.max(chunkBytes, Math.floor(rate(lane) * targetMs)));
+    const chunk = { start: offset + cursor, size, data: null, attempts: [], winner: null };
+    cursor += size; chunks.push(chunk); return chunk;
+  }
+  async function fetchChunk(lane, chunk) {
+    const controller = new AbortController(), t0 = performance.now(), timer = setTimeout(() => controller.abort(), Math.max(1, deadline - t0));
+    const attempt = { lane: lane.id, controller }; chunk.attempts.push(attempt);
+    if (chunk.attempts.length > 1) duplicates++;
+    let read = 0;
+    try {
+      const response = await fetch(lane.url, { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store', referrer: 'https://www.bilibili.com/',
+        headers: { Range: `bytes=${chunk.start}-${chunk.start + chunk.size - 1}` }, signal: controller.signal });
+      const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') || '');
+      if (response.status !== 206 || !range || Number(range[1]) !== chunk.start || Number(range[2]) !== chunk.start + chunk.size - 1) {
+        await response.body?.cancel(); lane.errors++; return;
+      }
+      const reader = response.body.getReader(), buffer = new Uint8Array(chunk.size);
+      while (read < chunk.size) {
+        const part = await reader.read(); if (part.done) break;
+        const kept = part.value.subarray(0, chunk.size - read); buffer.set(kept, read); read += kept.byteLength; receivedBytes += part.value.byteLength;
+      }
+      await reader.cancel().catch(() => {});
+      if (read !== chunk.size) { lane.errors++; return; }
+      lane.bytes += chunk.size;
+      if (!chunk.data) {
+        chunk.data = buffer; chunk.winner = lane.id; lane.won++;
+        for (const other of chunk.attempts) if (other !== attempt) { other.controller.abort(); cancelled++; }
+      }
+    } catch { if (!controller.signal.aborted) lane.errors++; }
+    finally { clearTimeout(timer); lane.busyMs += performance.now() - t0; }
+  }
+  async function runLane(lane) {
+    while (!lane.retired && performance.now() < deadline && (cursor < bytes || !chunks.every(chunk => chunk.data))) {
+      let chunk = allocate(lane);
+      if (!chunk) {
+        // End game: the oldest unfinished chunk this lane is not already on, at most two copies at a time.
+        chunk = chunks.find(item => !item.data && item.attempts.length < 2 && !item.attempts.some(attempt => attempt.lane === lane.id));
+        if (!chunk) {
+          if (chunks.some(item => !item.data)) { await new Promise(resolve => setTimeout(resolve, 50)); continue; }
+          break;
+        }
+      }
+      await fetchChunk(lane, chunk);
+      const best = Math.max(...state.map(rate));
+      if (lane.errors >= 2 || lane.bytes > 0 && rate(lane) * retireFactor < best) lane.retired = true;
+    }
+  }
+  await Promise.all(state.map(runLane));
+  const wallMs = performance.now() - started, ok = cursor >= bytes && chunks.every(chunk => chunk.data);
+  let sha256 = null;
+  if (ok) {
+    const all = new Uint8Array(bytes); for (const chunk of chunks) all.set(chunk.data, chunk.start - offset);
+    sha256 = hex(await crypto.subtle.digest('SHA-256', all));
+  }
+  return { wallMs, ok, sha256, receivedBytes, duplicates, cancelled, chunks: chunks.length,
+    lanes: state.map(lane => ({ host: lane.host, won: lane.won, bytes: lane.bytes, mbps: lane.busyMs > 0 ? lane.bytes * 8 / lane.busyMs / 1000 : null, retired: lane.retired, errors: lane.errors })) };
+}
+function adaptiveLanes(source, armHosts) { return armHosts.map(host => ({ host, url: addressForHost(source, host) })); }
 function splitParts(source, armHosts, offset, bytes) {
   const size = Math.floor(bytes / armHosts.length);
   return armHosts.map((host, index) => ({ url: addressForHost(source, host), offset: offset + index * size,
@@ -255,19 +337,38 @@ function splitParts(source, armHosts, offset, bytes) {
 }
 async function runParallel(page, source, totalBytes) {
   const arms = parallelArms(), at = () => randomOffset(totalBytes, armBytes), run = (parts) => page.evaluate(measureParallelInBrowser, { parts, timeoutMs: parallelTimeoutMs });
+  const runAdaptive = (armHosts, offset) => page.evaluate(measureAdaptiveInBrowser, { lanes: adaptiveLanes(source, armHosts), offset, bytes: armBytes, chunkBytes,
+    timeoutMs: parallelTimeoutMs, retireFactor: 3 });
   report.method = { ...report.method, mode: 'parallel', armBytes, totalBytes, rounds, timeoutMs: parallelTimeoutMs, arms: arms.map(arm => arm.name), plannedBytes,
     sequential: false, order: 'One arm at a time; the arm order rotates each round; every arm reads its own random offset.',
     integrity: 'Once, before the rounds: the source host reads one Range whole, then the split across all hosts reads the same Range; the SHA-256 of the joined parts must match.',
     limitation: 'Short bounded reads at this location and time. A parallel gain here is CDN segment transfer evidence only, not proof of smoother playback.' };
   const offset = at(), whole = await run([{ url: source, offset, bytes: armBytes }]);
-  const joined = await run(splitParts(source, hosts, offset, armBytes));
-  report.integrity = { offset, wholeOk: whole.parts[0].ok, splitOk: joined.parts.every(part => part.ok), same: !!whole.sha256 && whole.sha256 === joined.sha256,
-    receivedBytes: [...whole.parts, ...joined.parts].reduce((sum, part) => sum + part.receivedBytes, 0) };
+  if (adaptive) {
+    report.method.chunkBytes = chunkBytes; report.method.retireFactor = 3; report.method.targetMs = 1500;
+    report.method.integrity = 'Once, before the rounds: the source host reads one Range whole, then the scheduler reads the same Range over all hosts; the SHA-256 of the joined chunks must match.';
+    const joined = await runAdaptive(hosts, offset);
+    report.integrity = { offset, wholeOk: whole.parts[0].ok, splitOk: joined.ok, same: !!whole.sha256 && whole.sha256 === joined.sha256,
+      receivedBytes: whole.parts[0].receivedBytes + joined.receivedBytes };
+  } else {
+    const joined = await run(splitParts(source, hosts, offset, armBytes));
+    report.integrity = { offset, wholeOk: whole.parts[0].ok, splitOk: joined.parts.every(part => part.ok), same: !!whole.sha256 && whole.sha256 === joined.sha256,
+      receivedBytes: [...whole.parts, ...joined.parts].reduce((sum, part) => sum + part.receivedBytes, 0) };
+  }
   console.log(JSON.stringify({ integrity: report.integrity }));
   report.arms = [];
   for (let round = 0; round < rounds; round++) {
     const shift = Math.floor(arms.length * round / rounds), order = [...arms.slice(shift), ...arms.slice(0, shift)];
     for (const arm of order) {
+      if (arm.kind === 'adaptive') {
+        const result = await runAdaptive(arm.hosts, at());
+        const sample = { arm: arm.name, round: round + 1, ok: result.ok, wallMs: result.wallMs, mbps: result.ok ? armBytes * 8 / result.wallMs / 1000 : null,
+          aggregateMbps: null, lanes: result.lanes, duplicates: result.duplicates, cancelled: result.cancelled, parts: [], receivedBytes: result.receivedBytes };
+        report.arms.push(sample);
+        console.log(JSON.stringify({ arm: arm.name, round: sample.round, ok: result.ok, mbps: sample.mbps && +sample.mbps.toFixed(1), wallMs: Math.round(result.wallMs),
+          duplicates: result.duplicates, lanes: result.lanes.map(lane => `${lane.host.replace(/\.bilivideo\.com$/, '')}:${lane.won}${lane.retired ? 'x' : ''}`) }));
+        continue;
+      }
       const result = await run(splitParts(source, arm.hosts, at(), armBytes)), ok = result.parts.every(part => part.ok);
       // aggregateMbps: each part's own rate while the others ran, summed. A scheduler that sizes the parts to each
       // host's speed approaches it; an equal split is held back by its slowest part. Derived, not measured.
@@ -284,7 +385,8 @@ async function runParallel(page, source, totalBytes) {
     const rows = report.arms.filter(sample => sample.arm === arm.name), speeds = rows.filter(sample => sample.ok).map(sample => sample.mbps);
     return { arm: arm.name, okRounds: speeds.length, rounds, medianMbps: median(speeds), minMbps: speeds.length ? Math.min(...speeds) : null,
       medianAggregateMbps: median(rows.map(sample => sample.aggregateMbps)),
-      maxMbps: speeds.length ? Math.max(...speeds) : null, errors: [...new Set(rows.flatMap(sample => sample.parts.map(part => part.error).filter(Boolean)))] };
+      maxMbps: speeds.length ? Math.max(...speeds) : null, errors: [...new Set(rows.flatMap(sample => sample.parts.map(part => part.error).filter(Boolean)))],
+      medianDuplicates: median(rows.map(sample => sample.duplicates)) };
   });
 }
 async function measure(page, url) {
@@ -305,7 +407,7 @@ function summarize() {
     minMbps: row.minMbps, medianMbps: row.medianMbps, basis: 'Every round returned the same complete range bytes as the original signed source.' }));
   report.receivedBytes = (report.lengthDiscovery?.receivedBytes || 0) + (report.reference?.receivedBytes || 0) + report.samples.reduce((sum, sample) => sum + sample.receivedBytes, 0);
 }
-module.exports = { measureInBrowser, measureParallelInBrowser, randomOffset };
+module.exports = { measureInBrowser, measureParallelInBrowser, measureAdaptiveInBrowser, randomOffset };
 if (require.main === module) (async () => {
   let browser;
   try {
