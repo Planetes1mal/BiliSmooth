@@ -12,6 +12,7 @@ const args = process.argv.slice(2), option = name => args.find(value => value.st
 if (require.main === module && args.includes('--help')) {
   console.log('node scripts/check-cdn.cjs --label=unique-run [--auth] [--url=https://www.bilibili.com/video/BV.../] [--quality=4k] [--hosts=host,host] [--include-source-hosts] [--rounds=2] [--bytes=2097152] [--offset=random]');
   console.log('node scripts/check-cdn.cjs --parallel [--adaptive] --label=unique-run [--auth] [--url=...] [--quality=4k] --hosts=host,host[,host] [--rounds=3] [--arm-bytes=4194304] [--chunk-bytes=262144]');
+  console.log('node scripts/check-cdn.cjs --parallel --hedge --label=unique-run [--auth] [--url=...] [--quality=4k] --hosts=host,host [--rounds=5] [--arm-bytes=4194304] [--hedge-factor=2]');
   process.exit(0);
 }
 const target = new URL(option('url') || 'https://www.bilibili.com/video/BV1rp4y1e745/');
@@ -30,7 +31,8 @@ if (offsetMode === 'random' && maxBytes !== 786432) throw Error('--offset=random
 let offset = 0;
 const quality = option('quality') || 'highest';
 if (!['highest', '4k'].includes(quality)) throw Error('--quality must be highest or 4k');
-if (!Number.isInteger(rounds) || rounds < 2 || rounds > 3) throw Error('--rounds must be 2 or 3');
+const hedged = args.includes('--parallel') && args.includes('--hedge'), maxRounds = hedged ? 5 : 3;
+if (!Number.isInteger(rounds) || rounds < 2 || rounds > maxRounds) throw Error(`--rounds must be 2–${maxRounds}`);
 if (!Number.isInteger(maxBytes) || maxBytes < 65536 || maxBytes > 2097152) throw Error('--bytes must be 65536–2097152');
 const authenticatedRun = args.includes('--auth'), includeSourceHosts = args.includes('--include-source-hosts');
 // Parallel mode: the same number of bytes fetched as one Range from one host, or split into concurrent Ranges across
@@ -53,7 +55,15 @@ const parallelArms = () => adaptive
     { name: `same3:${hosts[0]}`, kind: 'split', hosts: [hosts[0], hosts[0], hosts[0]] }];
 // An adaptive arm may read each lane's last chunk twice (end-game duplicates), so it budgets one extra chunk per lane.
 const armBudget = arm => arm.kind === 'adaptive' ? armBytes + arm.hosts.length * chunkBytes : armBytes;
-let plannedBytes = parallel ? parallelArms().reduce((sum, arm) => sum + armBudget(arm), 0) * rounds + armBytes + (armBytes + hosts.length * chunkBytes) + 1
+// --hedge reads from one host and asks the other host for the rest only when the read runs slow (measureHedgeInBrowser),
+// once with each host as the primary. Budget: per read the whole Range plus at most the whole Range again from the
+// backup, and one unhedged warm-up read per host.
+const hedgeFactor = Number(option('hedge-factor') || 2);
+if (hedged && hosts.length !== 2) throw Error('--hedge needs exactly 2 --hosts');
+if (hedged && adaptive) throw Error('--hedge and --adaptive are separate arms');
+if (hedged && !(hedgeFactor >= 1.25 && hedgeFactor <= 4)) throw Error('--hedge-factor must be 1.25–4');
+let plannedBytes = hedged ? (hosts.length * rounds * 2 + hosts.length) * armBytes + 1
+  : parallel ? parallelArms().reduce((sum, arm) => sum + armBudget(arm), 0) * rounds + armBytes + (armBytes + hosts.length * chunkBytes) + 1
   : (hosts.length * rounds + 1) * maxBytes + (offsetMode === 'random' ? 1 : 0);
 if (plannedBytes > 100 * 1048576) throw Error('Planned reference + candidate traffic exceeds 100 MiB; reduce --hosts, --rounds or --bytes');
 const directory = require.main === module ? createEvidenceOutput({ root, suite: 'cdn' }) : null;
@@ -329,13 +339,135 @@ async function measureAdaptiveInBrowser({ lanes, offset, bytes, chunkBytes, time
   return { wallMs, ok, sha256, receivedBytes, duplicates, cancelled, chunks: chunks.length,
     lanes: state.map(lane => ({ host: lane.host, won: lane.won, bytes: lane.bytes, mbps: lane.busyMs > 0 ? lane.bytes * 8 / lane.busyMs / 1000 : null, retired: lane.retired, errors: lane.errors })) };
 }
+// Hedged read: one Range from the primary host. When the read runs clearly slower than this host usually does (no finish
+// by hedgeFactor × expectedMs, or a projected finish past that once half of expectedMs has passed), the backup host is
+// asked for the bytes the primary has not delivered yet, and the first to finish them wins. A primary error hedges at
+// once. In real use the loser is cancelled; here a losing primary keeps reading to the end, so the same Range also gives
+// the primary-alone time and a byte comparison of the remainder. expectedMs null never hedges. Only host names leave the page.
+async function measureHedgeInBrowser({ primary, backup, offset, bytes, timeoutMs, expectedMs, hedgeFactor, checkMs = 100 }) {
+  const hex = buffer => [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  const started = performance.now(), now = () => performance.now() - started;
+  const leg = (host, start, size) => ({ host, start, size, controller: new AbortController(), data: new Uint8Array(size), read: 0,
+    receivedBytes: 0, status: null, ttfbMs: null, doneMs: null, error: null, cancelled: false });
+  async function stream(item, url) {
+    try {
+      const response = await fetch(url, { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store', referrer: 'https://www.bilibili.com/',
+        headers: { Range: `bytes=${item.start}-${item.start + item.size - 1}` }, signal: item.controller.signal });
+      item.status = response.status;
+      const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') || '');
+      if (response.status !== 206 || !range || Number(range[1]) !== item.start || Number(range[2]) !== item.start + item.size - 1) {
+        item.error = response.status !== 206 ? 'expected-http-206' : 'invalid-content-range'; await response.body?.cancel(); return false;
+      }
+      const reader = response.body.getReader();
+      while (item.read < item.size) {
+        const part = await reader.read(); if (part.done) break;
+        if (!part.value.byteLength) continue;
+        item.ttfbMs ??= now(); item.receivedBytes += part.value.byteLength;
+        const kept = part.value.subarray(0, item.size - item.read); item.data.set(kept, item.read); item.read += kept.byteLength;
+      }
+      await reader.cancel().catch(() => {});
+      if (item.read !== item.size) { item.error = 'incomplete-range'; return false; }
+      item.doneMs = now(); return true;
+    } catch (error) {
+      item.error = item.cancelled ? 'cancelled' : item.controller.signal.aborted ? 'timeout' : error.name === 'TypeError' ? 'cors-or-network' : 'fetch-failed';
+      return false;
+    }
+  }
+  const main = leg(primary.host, offset, bytes);
+  let side = null, sideDone = null, winner = null, hedgedMs = null, overlapBytes = 0;
+  const timer = setTimeout(() => { main.controller.abort(); side?.controller.abort(); }, timeoutMs);
+  const win = who => {
+    if (winner) return;
+    winner = who; hedgedMs = now();
+    if (who === 'backup') overlapBytes = main.read - side.cut;
+    else if (side) { overlapBytes = side.receivedBytes; side.cancelled = true; side.controller.abort(); }
+  };
+  const hedge = reason => {
+    if (side || winner || expectedMs == null || now() >= timeoutMs) return;
+    side = leg(backup.host, offset + main.read, bytes - main.read); Object.assign(side, { cut: main.read, atMs: now(), reason });
+    sideDone = stream(side, backup.url).then(ok => { if (ok) win('backup'); });
+  };
+  const watch = setInterval(() => {
+    if (side || winner || expectedMs == null) return;
+    const elapsed = now(), projected = main.read > 0 ? elapsed * bytes / main.read : Infinity;
+    if (elapsed >= hedgeFactor * expectedMs || elapsed >= expectedMs / 2 && projected >= hedgeFactor * expectedMs) hedge('slow');
+  }, checkMs);
+  if (await stream(main, primary.url)) win('primary'); else hedge('primary-error');
+  clearInterval(watch);
+  await sideDone; clearTimeout(timer);
+  let sha256 = null, same = null;
+  if (winner) {
+    const all = winner === 'primary' ? main.data : new Uint8Array(bytes);
+    if (winner === 'backup') { all.set(main.data.subarray(0, side.cut)); all.set(side.data, side.cut); }
+    sha256 = hex(await crypto.subtle.digest('SHA-256', all));
+    // A backup win is checked against the same bytes from the primary when the primary also finished.
+    if (winner === 'backup' && main.doneMs !== null) same = sha256 === hex(await crypto.subtle.digest('SHA-256', main.data));
+  }
+  const out = item => item && { host: item.host, from: item.start - offset, size: item.size, status: item.status, ttfbMs: item.ttfbMs,
+    doneMs: item.doneMs, error: item.error, receivedBytes: item.receivedBytes, ...(item === side ? { atMs: item.atMs, reason: item.reason } : {}) };
+  return { ok: !!winner, winner, hedgedMs, primaryMs: main.doneMs, overlapBytes, sha256, same, primary: out(main), backup: out(side),
+    receivedBytes: main.receivedBytes + (side?.receivedBytes || 0) };
+}
 function adaptiveLanes(source, armHosts) { return armHosts.map(host => ({ host, url: addressForHost(source, host) })); }
 function splitParts(source, armHosts, offset, bytes) {
   const size = Math.floor(bytes / armHosts.length);
   return armHosts.map((host, index) => ({ url: addressForHost(source, host), offset: offset + index * size,
     bytes: index === armHosts.length - 1 ? bytes - index * size : size }));
 }
+// Each round reads one random Range per arm with each host as the primary in turn. expectedMs is the median whole-Range
+// time this primary host had so far in the run (warm-up reads included), so "slow" means slow for that host.
+async function runHedge(page, source, totalBytes) {
+  const [a, b] = hosts, arms = [{ name: `hedge:${a}>${b}`, primary: a, backup: b }, { name: `hedge:${b}>${a}`, primary: b, backup: a }];
+  const history = new Map(hosts.map(host => [host, []])), mbps = ms => Number.isFinite(ms) && ms > 0 ? armBytes * 8 / ms / 1000 : null;
+  const read = (arm, expectedMs) => page.evaluate(measureHedgeInBrowser, { primary: { host: arm.primary, url: addressForHost(source, arm.primary) },
+    backup: { host: arm.backup, url: addressForHost(source, arm.backup) }, offset: randomOffset(totalBytes, armBytes), bytes: armBytes,
+    timeoutMs: parallelTimeoutMs, expectedMs, hedgeFactor });
+  const playMbps = report.source.bitrateAt2xMbps ? report.source.bitrateAt2xMbps / 2 : null;
+  report.method = { ...report.method, mode: 'hedge', armBytes, totalBytes, rounds, timeoutMs: parallelTimeoutMs, arms: arms.map(arm => arm.name), plannedBytes,
+    hedgeFactor, sequential: false, playMbps,
+    trigger: `Ask the backup for the undelivered rest when the read has not finished by ${hedgeFactor} × the primary host's median time so far, or, after half that median, its projected finish passes ${hedgeFactor} ×; at once on a primary error.`,
+    order: 'One unhedged warm-up read per host, then one read per arm per round; the arm order alternates; every read takes its own random offset.',
+    pairing: 'A primary that loses keeps reading to the end, so each read gives the primary-alone time for the same Range. While both legs run they share the local link.',
+    integrity: 'Every backup win with a finished primary compares the joined Range with the primary\'s own bytes.',
+    limitation: 'Short bounded reads at this location and time. CDN segment transfer evidence only, not proof of smoother playback.' };
+  report.warmup = [];
+  for (const arm of arms) {
+    const result = await read(arm, null);
+    report.warmup.push({ host: arm.primary, ok: result.ok, ms: result.primaryMs, mbps: mbps(result.primaryMs), error: result.primary.error, receivedBytes: result.receivedBytes });
+    if (result.primaryMs !== null) history.get(arm.primary).push(result.primaryMs);
+  }
+  console.log(JSON.stringify({ warmup: report.warmup.map(row => `${row.host.replace(/\.bilivideo\.com$/, '')}:${row.mbps ? row.mbps.toFixed(1) : row.error}`) }));
+  report.arms = [];
+  for (let round = 0; round < rounds; round++) {
+    for (const arm of round % 2 ? [...arms].reverse() : arms) {
+      const expectedMs = median(history.get(arm.primary)) ?? median([...history.values()].flat()) ?? 2000;
+      const result = await read(arm, expectedMs);
+      if (result.primaryMs !== null) history.get(arm.primary).push(result.primaryMs);
+      const sample = { arm: arm.name, round: round + 1, expectedMs, ...result, mbps: mbps(result.hedgedMs), primaryMbps: mbps(result.primaryMs) };
+      report.arms.push(sample);
+      console.log(JSON.stringify({ arm: arm.name.replace(/\.bilivideo\.com/g, ''), round: sample.round, alone: sample.primaryMbps ? +sample.primaryMbps.toFixed(1) : result.primary.error,
+        hedged: sample.mbps && +sample.mbps.toFixed(1), winner: result.winner, at: result.backup && Math.round(result.backup.atMs), cut: result.backup && result.backup.from,
+        backup: result.backup && (result.backup.error || Math.round(result.backup.doneMs)), same: result.same }));
+    }
+  }
+  // Paired per read: the primary-alone time and the hedged time for the same Range. A primary that never finished counts
+  // as slower than any finished read.
+  const summarize = rows => {
+    const alone = rows.map(row => row.primaryMbps ?? 0), hedgedRates = rows.map(row => row.mbps ?? 0), fired = rows.filter(row => row.backup);
+    const low = values => values.length ? Math.min(...values) : null, below = values => playMbps ? values.filter(value => value < playMbps).length : null;
+    return { reads: rows.length, hedges: fired.length, backupWins: rows.filter(row => row.winner === 'backup').length,
+      aloneMedianMbps: median(alone), hedgedMedianMbps: median(hedgedRates), aloneMinMbps: low(alone), hedgedMinMbps: low(hedgedRates),
+      aloneBelowPlay: below(alone), hedgedBelowPlay: below(hedgedRates), aloneFailures: rows.filter(row => row.primaryMs === null).length,
+      hedgedFailures: rows.filter(row => !row.ok).length,
+      savedMs: fired.map(row => Math.round((row.primaryMs ?? parallelTimeoutMs) - (row.hedgedMs ?? parallelTimeoutMs))),
+      sameBytes: rows.filter(row => row.same === true).length, differentBytes: rows.filter(row => row.same === false).length,
+      overlapBytes: rows.reduce((sum, row) => sum + row.overlapBytes, 0) };
+  };
+  report.parallelSummary = [...arms.map(arm => ({ arm: arm.name, ...summarize(report.arms.filter(row => row.arm === arm.name)) })),
+    { arm: 'all', ...summarize(report.arms) }];
+}
 async function runParallel(page, source, totalBytes) {
+  if (hedged) return runHedge(page, source, totalBytes);
   const arms = parallelArms(), at = () => randomOffset(totalBytes, armBytes), run = (parts) => page.evaluate(measureParallelInBrowser, { parts, timeoutMs: parallelTimeoutMs });
   const runAdaptive = (armHosts, offset) => page.evaluate(measureAdaptiveInBrowser, { lanes: adaptiveLanes(source, armHosts), offset, bytes: armBytes, chunkBytes,
     timeoutMs: parallelTimeoutMs, retireFactor: 3 });
@@ -407,7 +539,7 @@ function summarize() {
     minMbps: row.minMbps, medianMbps: row.medianMbps, basis: 'Every round returned the same complete range bytes as the original signed source.' }));
   report.receivedBytes = (report.lengthDiscovery?.receivedBytes || 0) + (report.reference?.receivedBytes || 0) + report.samples.reduce((sum, sample) => sum + sample.receivedBytes, 0);
 }
-module.exports = { measureInBrowser, measureParallelInBrowser, measureAdaptiveInBrowser, randomOffset };
+module.exports = { measureInBrowser, measureParallelInBrowser, measureAdaptiveInBrowser, measureHedgeInBrowser, randomOffset };
 if (require.main === module) (async () => {
   let browser;
   try {
@@ -472,7 +604,7 @@ if (require.main === module) (async () => {
     process.exitCode = 2;
   } finally {
     report.receivedBytes = (report.lengthDiscovery?.receivedBytes || 0) + (report.reference?.receivedBytes || 0) + report.samples.reduce((sum, sample) => sum + sample.receivedBytes, 0)
-      + (report.integrity?.receivedBytes || 0) + (report.arms || []).reduce((sum, sample) => sum + sample.receivedBytes, 0);
+      + (report.integrity?.receivedBytes || 0) + [...report.warmup || [], ...report.arms || []].reduce((sum, sample) => sum + sample.receivedBytes, 0);
     await browser?.close(); report.finishedAt = new Date().toISOString();
     const output = path.join(directory, 'cdn.json'); await fs.writeFile(output, JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify({ report: output, status: report.status, receivedBytes: report.receivedBytes, summary: parallel ? report.parallelSummary : report.summary }));
