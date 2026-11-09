@@ -11,6 +11,7 @@ const root = path.resolve(__dirname, '../..'), version = require('../../package.
 const args = process.argv.slice(2), option = name => args.find(value => value.startsWith('--' + name + '='))?.slice(name.length + 3);
 if (require.main === module && args.includes('--help')) {
   console.log('node scripts/check-cdn.cjs --label=unique-run [--auth] [--url=https://www.bilibili.com/video/BV.../] [--quality=4k] [--hosts=host,host] [--include-source-hosts] [--rounds=2] [--bytes=2097152] [--offset=random]');
+  console.log('node scripts/check-cdn.cjs --parallel --label=unique-run [--auth] [--url=...] [--quality=4k] --hosts=host,host[,host] [--rounds=3] [--arm-bytes=4194304]');
   process.exit(0);
 }
 const target = new URL(option('url') || 'https://www.bilibili.com/video/BV1rp4y1e745/');
@@ -32,7 +33,17 @@ if (!['highest', '4k'].includes(quality)) throw Error('--quality must be highest
 if (!Number.isInteger(rounds) || rounds < 2 || rounds > 3) throw Error('--rounds must be 2 or 3');
 if (!Number.isInteger(maxBytes) || maxBytes < 65536 || maxBytes > 2097152) throw Error('--bytes must be 65536–2097152');
 const authenticatedRun = args.includes('--auth'), includeSourceHosts = args.includes('--include-source-hosts');
-let plannedBytes = (hosts.length * rounds + 1) * maxBytes + (offsetMode === 'random' ? 1 : 0);
+// Parallel mode: the same number of bytes fetched as one Range from one host, or split into concurrent Ranges across
+// two or three hosts, or across three connections to one host. Each arm reads its own random offset.
+const parallel = args.includes('--parallel'), armBytes = Number(option('arm-bytes') || 4194304), parallelTimeoutMs = 30000;
+if (parallel && (hosts.length < 2 || hosts.length > 3)) throw Error('--parallel needs 2 or 3 --hosts');
+if (parallel && (!Number.isInteger(armBytes) || armBytes < 1048576 || armBytes > 8388608)) throw Error('--arm-bytes must be 1–8 MiB');
+if (parallel && includeSourceHosts) throw Error('--parallel takes its hosts from --hosts only');
+const parallelArms = () => [...hosts.map(host => ({ name: `single:${host}`, hosts: [host] })),
+  { name: `split2:${hosts[0]}+${hosts[1]}`, hosts: hosts.slice(0, 2) },
+  ...(hosts.length === 3 ? [{ name: `split3:${hosts.join('+')}`, hosts: [...hosts] }] : []),
+  { name: `same3:${hosts[0]}`, hosts: [hosts[0], hosts[0], hosts[0]] }];
+let plannedBytes = parallel ? (parallelArms().length * rounds + 2) * armBytes + 1 : (hosts.length * rounds + 1) * maxBytes + (offsetMode === 'random' ? 1 : 0);
 if (plannedBytes > 100 * 1048576) throw Error('Planned reference + candidate traffic exceeds 100 MiB; reduce --hosts, --rounds or --bytes');
 const directory = require.main === module ? createEvidenceOutput({ root, suite: 'cdn' }) : null;
 const report = { version, startedAt: new Date().toISOString(), page: target.origin + target.pathname,
@@ -197,6 +208,85 @@ async function measureInBrowser({ url, offset = 0, maxBytes = 2097152, timeoutMs
       if (reader) await reader.cancel().catch(() => {});
     }
 }
+// Fetches parts concurrently and reports the wall time until the last one finished, plus the SHA-256 of the
+// concatenated bytes. Only host names leave the page; the signed URLs stay inside.
+async function measureParallelInBrowser({ parts, timeoutMs }) {
+  const hex = buffer => [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  async function one({ url, offset, bytes }) {
+    const controller = new AbortController(), started = performance.now(), timer = setTimeout(() => controller.abort(), timeoutMs);
+    const out = { ok: false, status: null, responseHost: null, ttfbMs: null, doneMs: null, bytes: 0, receivedBytes: 0, error: null, chunks: [] };
+    try {
+      const response = await fetch(url, { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store', referrer: 'https://www.bilibili.com/',
+        headers: { Range: `bytes=${offset}-${offset + bytes - 1}` }, signal: controller.signal });
+      out.status = response.status; out.responseHost = new URL(response.url).hostname;
+      const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') || '');
+      if (response.status !== 206 || !range || Number(range[1]) !== offset || Number(range[2]) !== offset + bytes - 1) {
+        out.error = response.status !== 206 ? 'expected-http-206' : 'invalid-content-range'; await response.body?.cancel(); return out;
+      }
+      const reader = response.body.getReader();
+      while (out.bytes < bytes) {
+        const part = await reader.read(); if (part.done) break;
+        if (!part.value.byteLength) continue;
+        if (out.ttfbMs === null) out.ttfbMs = performance.now() - started;
+        out.receivedBytes += part.value.byteLength;
+        const kept = part.value.subarray(0, bytes - out.bytes); out.chunks.push(kept); out.bytes += kept.byteLength;
+      }
+      await reader.cancel().catch(() => {});
+      out.doneMs = performance.now() - started;
+      if (out.bytes !== bytes) { out.error = 'incomplete-range'; return out; }
+      out.ok = true; return out;
+    } catch (error) {
+      out.error = controller.signal.aborted ? 'timeout' : error.name === 'TypeError' ? 'cors-or-network' : 'fetch-failed'; return out;
+    } finally { clearTimeout(timer); out.doneMs ??= performance.now() - started; }
+  }
+  const started = performance.now(), results = await Promise.all(parts.map(one)), wallMs = performance.now() - started;
+  let sha256 = null;
+  if (results.every(result => result.ok)) {
+    const all = new Uint8Array(results.reduce((sum, result) => sum + result.bytes, 0)); let cursor = 0;
+    for (const result of results) for (const chunk of result.chunks) { all.set(chunk, cursor); cursor += chunk.byteLength; }
+    sha256 = hex(await crypto.subtle.digest('SHA-256', all));
+  }
+  return { wallMs, sha256, parts: results.map(({ chunks, ...result }, index) => ({ host: new URL(parts[index].url).hostname, offset: parts[index].offset, ...result })) };
+}
+function splitParts(source, armHosts, offset, bytes) {
+  const size = Math.floor(bytes / armHosts.length);
+  return armHosts.map((host, index) => ({ url: addressForHost(source, host), offset: offset + index * size,
+    bytes: index === armHosts.length - 1 ? bytes - index * size : size }));
+}
+async function runParallel(page, source, totalBytes) {
+  const arms = parallelArms(), at = () => randomOffset(totalBytes, armBytes), run = (parts) => page.evaluate(measureParallelInBrowser, { parts, timeoutMs: parallelTimeoutMs });
+  report.method = { ...report.method, mode: 'parallel', armBytes, totalBytes, rounds, timeoutMs: parallelTimeoutMs, arms: arms.map(arm => arm.name), plannedBytes,
+    sequential: false, order: 'One arm at a time; the arm order rotates each round; every arm reads its own random offset.',
+    integrity: 'Once, before the rounds: the source host reads one Range whole, then the split across all hosts reads the same Range; the SHA-256 of the joined parts must match.',
+    limitation: 'Short bounded reads at this location and time. A parallel gain here is CDN segment transfer evidence only, not proof of smoother playback.' };
+  const offset = at(), whole = await run([{ url: source, offset, bytes: armBytes }]);
+  const joined = await run(splitParts(source, hosts, offset, armBytes));
+  report.integrity = { offset, wholeOk: whole.parts[0].ok, splitOk: joined.parts.every(part => part.ok), same: !!whole.sha256 && whole.sha256 === joined.sha256,
+    receivedBytes: [...whole.parts, ...joined.parts].reduce((sum, part) => sum + part.receivedBytes, 0) };
+  console.log(JSON.stringify({ integrity: report.integrity }));
+  report.arms = [];
+  for (let round = 0; round < rounds; round++) {
+    const shift = Math.floor(arms.length * round / rounds), order = [...arms.slice(shift), ...arms.slice(0, shift)];
+    for (const arm of order) {
+      const result = await run(splitParts(source, arm.hosts, at(), armBytes)), ok = result.parts.every(part => part.ok);
+      // aggregateMbps: each part's own rate while the others ran, summed. A scheduler that sizes the parts to each
+      // host's speed approaches it; an equal split is held back by its slowest part. Derived, not measured.
+      const aggregateMbps = ok && result.parts.length > 1 ? result.parts.reduce((sum, part) => sum + part.bytes * 8 / part.doneMs / 1000, 0) : null;
+      const sample = { arm: arm.name, round: round + 1, ok, wallMs: result.wallMs, mbps: ok ? armBytes * 8 / result.wallMs / 1000 : null, aggregateMbps,
+        parts: result.parts.map(part => ({ host: part.host, bytes: part.bytes, ttfbMs: part.ttfbMs, doneMs: part.doneMs, status: part.status, error: part.error })),
+        receivedBytes: result.parts.reduce((sum, part) => sum + part.receivedBytes, 0) };
+      report.arms.push(sample);
+      console.log(JSON.stringify({ arm: arm.name, round: sample.round, ok, mbps: sample.mbps && +sample.mbps.toFixed(1), aggregateMbps: aggregateMbps && +aggregateMbps.toFixed(1), wallMs: Math.round(sample.wallMs),
+        parts: sample.parts.map(part => `${part.host.replace(/\.bilivideo\.com$/, '')}:${part.error || Math.round(part.doneMs) + 'ms'}`) }));
+    }
+  }
+  report.parallelSummary = arms.map(arm => {
+    const rows = report.arms.filter(sample => sample.arm === arm.name), speeds = rows.filter(sample => sample.ok).map(sample => sample.mbps);
+    return { arm: arm.name, okRounds: speeds.length, rounds, medianMbps: median(speeds), minMbps: speeds.length ? Math.min(...speeds) : null,
+      medianAggregateMbps: median(rows.map(sample => sample.aggregateMbps)),
+      maxMbps: speeds.length ? Math.max(...speeds) : null, errors: [...new Set(rows.flatMap(sample => sample.parts.map(part => part.error).filter(Boolean)))] };
+  });
+}
 async function measure(page, url) {
   return page.evaluate(measureInBrowser, { url, offset, maxBytes, timeoutMs });
 }
@@ -215,7 +305,7 @@ function summarize() {
     minMbps: row.minMbps, medianMbps: row.medianMbps, basis: 'Every round returned the same complete range bytes as the original signed source.' }));
   report.receivedBytes = (report.lengthDiscovery?.receivedBytes || 0) + (report.reference?.receivedBytes || 0) + report.samples.reduce((sum, sample) => sum + sample.receivedBytes, 0);
 }
-module.exports = { measureInBrowser, randomOffset };
+module.exports = { measureInBrowser, measureParallelInBrowser, randomOffset };
 if (require.main === module) (async () => {
   let browser;
   try {
@@ -237,6 +327,17 @@ if (require.main === module) (async () => {
     const source = await acquire(page);
     console.log(JSON.stringify({ source: report.source.host, width: report.source.width, height: report.source.height,
       codec: report.source.codecs, bandwidth: report.source.bandwidth, hosts, plannedBytes, authentication: report.authentication.status }));
+    if (parallel) {
+      let totalBytes = report.source.observedTotalBytes;
+      if (totalBytes === null) {
+        report.lengthDiscovery = { host: report.source.host, ...await page.evaluate(measureInBrowser, { url: source, offset: 0, maxBytes: 1, timeoutMs }) };
+        if (!report.lengthDiscovery.ok) throw Object.assign(Error(), { measurementReason: 'native-resource-length-unavailable' });
+        totalBytes = Number(/^bytes \d+-\d+\/(\d+)$/.exec(report.lengthDiscovery.contentRange)[1]);
+      }
+      if (totalBytes < armBytes * 4) throw Object.assign(Error(), { measurementReason: 'resource-too-small-for-parallel-arms' });
+      await runParallel(page, source, totalBytes);
+      report.status = 'complete'; return;
+    }
     if (offsetMode === 'random') {
       let totalBytes = report.source.observedTotalBytes;
       if (totalBytes === null) {
@@ -268,9 +369,10 @@ if (require.main === module) (async () => {
       stage: report.source ? 'measurement' : 'playinfo-acquisition' };
     process.exitCode = 2;
   } finally {
-    report.receivedBytes = (report.lengthDiscovery?.receivedBytes || 0) + (report.reference?.receivedBytes || 0) + report.samples.reduce((sum, sample) => sum + sample.receivedBytes, 0);
+    report.receivedBytes = (report.lengthDiscovery?.receivedBytes || 0) + (report.reference?.receivedBytes || 0) + report.samples.reduce((sum, sample) => sum + sample.receivedBytes, 0)
+      + (report.integrity?.receivedBytes || 0) + (report.arms || []).reduce((sum, sample) => sum + sample.receivedBytes, 0);
     await browser?.close(); report.finishedAt = new Date().toISOString();
     const output = path.join(directory, 'cdn.json'); await fs.writeFile(output, JSON.stringify(report, null, 2) + '\n');
-    console.log(JSON.stringify({ report: output, status: report.status, receivedBytes: report.receivedBytes, summary: report.summary }));
+    console.log(JSON.stringify({ report: output, status: report.status, receivedBytes: report.receivedBytes, summary: parallel ? report.parallelSummary : report.summary }));
   }
 })();
