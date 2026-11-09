@@ -1,6 +1,6 @@
 'use strict';
 // The ignored local/ folder is the only place scripts write to. Layout:
-//   local/build/               packaged ZIP, SHA256SUMS.txt, release notes, file lists
+//   local/build/               packaged ZIP, release notes, file lists
 //   local/runs/<suite>/<label> check and benchmark evidence
 //   local/tmp/                 build backups, release worktrees, browser profiles, capture scratch
 //   local/tools/               Python venv, baseline builds, generated media fixtures

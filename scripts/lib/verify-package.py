@@ -24,7 +24,6 @@ def verify(version):
     listing = json.loads(local(f'local/build/release-{version}-files.json').read_text(encoding='utf-8-sig'))
     archive = local(listing['archive'])
     assert digest(archive.read_bytes()) == listing['sha256'], 'Archive SHA mismatch'
-    assert local('local/build/SHA256SUMS.txt').read_text(encoding='utf-8') == f"{listing['sha256']}  {archive.name}\n", 'Release checksum file mismatch'
     with zipfile.ZipFile(archive) as package:
         names = package.namelist()
         assert package.testzip() is None, 'ZIP CRC failure'
@@ -98,7 +97,7 @@ def verify(version):
         upstream_license = package.read('docs/licenses/bilibili-accelerator-MIT.txt')
         assert b'MIT License' in upstream_license and b'Copyright' in upstream_license, 'Upstream license notice missing'
         result = {'passed': True, 'archive': listing['archive'], 'sha256': listing['sha256'], 'files': len(names),
-                  'checks': ['ZIP CRC', 'Release SHA256SUMS matches ZIP', 'Exact unique safe package paths', 'Each packaged file matches release hashes and current build',
+                  'checks': ['ZIP CRC', 'Exact unique safe package paths', 'Each packaged file matches release hashes and current build',
                              'Build source and output hashes match current workspace', 'Consistent version and one MAIN bundle',
                              'No toolbar popup; storage-only permissions and video-site hosts',
                              'Manifest locale messages, background and HTML resource references resolve', 'Toolbar PNG dimensions', 'Tabler and Motion licenses preserved',

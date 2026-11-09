@@ -32,13 +32,21 @@ test('release gate reads synchronized versions and exact nonempty dated sections
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test('release verification binds downloaded ZIP and checksum to the committed-source artifact', async () => {
+test('release verification binds the downloaded ZIP to the committed-source artifact', async () => {
   const { verifyAssetBytes } = await import('../../scripts/release.mjs');
-  const archive = Buffer.from('exact packaged ZIP bytes'), archiveName = 'BiliSmooth-2.8.2.zip';
+  const archive = Buffer.from('exact packaged ZIP bytes');
   const hash = createHash('sha256').update(archive).digest('hex');
-  const input = { archive, localArchive: archive, archiveName, checksum: Buffer.from(`${hash}  ${archiveName}\n`) };
-  assert.equal(verifyAssetBytes(input), hash);
-  assert.throws(() => verifyAssetBytes({ ...input, archive: Buffer.from('different uploaded bytes') }), /differ/);
-  assert.throws(() => verifyAssetBytes({ ...input, checksum: Buffer.from(`${hash}  BiliSmooth-2.8.20.zip\n`) }), /differ/);
-  assert.throws(() => verifyAssetBytes({ ...input, localArchive: Buffer.from('rebuilt uncommitted source') }), /differ/);
+  assert.equal(verifyAssetBytes({ archive, localArchive: archive }), hash);
+  assert.throws(() => verifyAssetBytes({ archive: Buffer.from('different uploaded bytes'), localArchive: archive }), /differ/);
+  assert.throws(() => verifyAssetBytes({ archive, localArchive: Buffer.from('rebuilt uncommitted source') }), /differ/);
+});
+
+test('a release carries the ZIP and never SHA256SUMS.txt', async () => {
+  const { releaseArchive } = await import('../../scripts/release.mjs');
+  const zip = { name: 'BiliSmooth-3.0.0.zip' };
+  assert.equal(releaseArchive([zip], zip.name), zip);
+  assert.throws(() => releaseArchive([zip, { name: 'SHA256SUMS.txt' }], zip.name), /must not carry SHA256SUMS\.txt/);
+  assert.throws(() => releaseArchive([], zip.name), /lacks BiliSmooth-3\.0\.0\.zip/);
+  const workflow = await fs.readFile(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(workflow.replace(/^\s*#.*$/gm, ''), /gh release upload[^\n]*\n?[^\n]*SHA256SUMS/);
 });

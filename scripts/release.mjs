@@ -76,18 +76,25 @@ async function download(asset) {
   if (!response.ok) fail(`Cannot download release asset ${asset.name}: HTTP ${response.status}.`);
   return Buffer.from(await response.arrayBuffer());
 }
-export function verifyAssetBytes({ archive, checksum, localArchive, archiveName }) {
-  const expected = sha256(localArchive), line = checksum.toString('utf8').trim();
-  if (line !== `${expected}  ${archiveName}` || sha256(archive) !== expected)
-    fail('Published ZIP, published SHA256SUMS.txt and the local committed-source artifact differ. Do not replace a published asset; investigate the build or publish a corrected version.');
+export function verifyAssetBytes({ archive, localArchive }) {
+  const expected = sha256(localArchive);
+  if (sha256(archive) !== expected)
+    fail('Published ZIP and the local committed-source artifact differ. Do not replace a published asset; investigate the build or publish a corrected version.');
   return expected;
+}
+// A release carries the ZIP and nothing named SHA256SUMS.txt.
+export function releaseArchive(assets, archiveName, label = 'Release') {
+  const names = (assets || []).map(asset => asset.name);
+  if (names.includes('SHA256SUMS.txt')) fail(`${label} must not carry SHA256SUMS.txt.`);
+  const archive = (assets || []).find(asset => asset.name === archiveName);
+  if (!archive) fail(`${label} lacks ${archiveName}.`);
+  return archive;
 }
 async function verifyAssets(release, spec) {
   const archiveName = `BiliSmooth-${spec.version}.zip`;
-  const archive = release.assets.find(asset => asset.name === archiveName), checksum = release.assets.find(asset => asset.name === 'SHA256SUMS.txt');
-  if (!archive || !checksum) fail(`Release ${spec.tag} lacks ${archiveName} or SHA256SUMS.txt: ${release.html_url}`);
-  const [remoteArchive, remoteChecksum, localArchive] = await Promise.all([download(archive), download(checksum), readFile(path.join(BUILD, archiveName))]);
-  const hash = verifyAssetBytes({ archive: remoteArchive, checksum: remoteChecksum, localArchive, archiveName });
+  const archive = releaseArchive(release.assets, archiveName, `Release ${spec.tag} (${release.html_url})`);
+  const [remoteArchive, localArchive] = await Promise.all([download(archive), readFile(path.join(BUILD, archiveName))]);
+  const hash = verifyAssetBytes({ archive: remoteArchive, localArchive });
   const result = { verified: true, tag: spec.tag, release: release.html_url, draft: release.draft, archive: archiveName, sha256: hash };
   console.log(JSON.stringify(result)); return result;
 }
@@ -149,7 +156,7 @@ async function publish(spec, options) {
     await npmRun(['run', 'build']); await run(process.execPath, ['scripts/release.mjs', 'package'], worktree);
     await verifyPackage(worktree);
     await mkdir(BUILD, { recursive: true });
-    for (const file of [`BiliSmooth-${spec.version}.zip`, 'SHA256SUMS.txt', `release-${spec.version}-files.json`, `release-notes-${spec.version}.md`])
+    for (const file of [`BiliSmooth-${spec.version}.zip`, `release-${spec.version}-files.json`, `release-notes-${spec.version}.md`])
       await copyFile(path.join(worktree, 'local', 'build', file), path.join(BUILD, file));
   } catch (error) { fail(`${error.message}\nCommitted-source build retained at ${worktree}`); }
   // This exact directory was created by this invocation beneath local/tmp/.

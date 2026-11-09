@@ -49,9 +49,7 @@ export async function packageExtension(root) {
   }
   const zip = zipFiles(input), archive = `local/build/BiliSmooth-${manifest.version}.zip`;
   await mkdir(out, { recursive: true }); await writeFile(path.join(root, archive), zip);
-  const checksums = 'local/build/SHA256SUMS.txt';
-  await writeFile(path.join(root, checksums), `${hash(zip)}  ${path.basename(archive)}\n`);
   await writeFile(path.join(root, `local/build/release-${manifest.version}-files.json`), JSON.stringify({ version: manifest.version, archive, sha256: hash(zip), files,
     fileSha256: Object.fromEntries(input.map(({ name, bytes }) => [name, hash(bytes)])) }, null, 2) + '\n');
-  return { version: manifest.version, archive, checksums, files: files.length, bytes: zip.length, sha256: hash(zip) };
+  return { version: manifest.version, archive, files: files.length, bytes: zip.length, sha256: hash(zip) };
 }
