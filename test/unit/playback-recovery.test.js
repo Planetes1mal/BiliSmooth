@@ -194,3 +194,51 @@ test('recorded partial abort joins the prior failure without counting seek or re
     h.close();
   }
 });
+
+test('stalls count only as delivery evidence, and fragments that fall behind make a lagging host', async () => {
+  const { constants: P, decide, behindCount, countedStalls } = await import('../../src/core/delivery-policy.js');
+  const now = 100000, stall = (at, kind = 'buffering', buffer = 0) => ({ at, kind, buffer, host: A });
+  assert.equal(countedStalls([stall(now - 1000), stall(now - 2000, 'frozen', 0.5)], { since: 0, now }).length, 2);
+  assert.equal(countedStalls([stall(now - 1000, 'frozen', 8)], { since: 0, now }).length, 0, 'a frozen picture over a full buffer is decoding');
+  assert.equal(countedStalls([stall(now - P.STALL_TRIGGER_WINDOW_MS - 1)], { since: 0, now }).length, 0, 'outside the window');
+  assert.equal(countedStalls([stall(now - 1000)], { since: now - 500, now }).length, 0, 'already answered');
+  const pace = (mediaMs, elapsedMs) => ({ mediaMs, elapsedMs });
+  assert.equal(behindCount([pace(2000, 2500), pace(2000, 1000), pace(2000, 2100), pace(500, 2000)]), 2, 'short fragments do not count');
+  assert.equal(behindCount([pace(2000, 1200), pace(2000, 1100)], 2), 2, 'twice the playback rate needs twice the pace');
+  const input = { requestAgeMs: 0, firstByteMs: 0, rangeBytes: 0, transferMs: 0, loadedBytes: 0, goodputBps: null, remainingMs: null,
+    requiredBps: 3e6, now, failedAt: [], recent: { bytes: 0, elapsedMs: 0, goodputBps: null, behind: P.LAG_COUNT } };
+  assert.equal(decide({ ...input, bufferWallSeconds: 12 }), 'lagging');
+  assert.equal(decide({ ...input, bufferWallSeconds: P.SHORTFALL_BUFFER_SECONDS }), null, 'a full buffer can absorb it');
+  assert.equal(decide({ ...input, bufferWallSeconds: 12, recent: { ...input.recent, behind: P.LAG_COUNT - 1 } }), null);
+});
+
+test('repeated stalls start a race through the back-off, a win moves the whole video, and a stall right after marks the new host failed', async () => {
+  const h = harness(); h.buffer(120); h.advance(3000, { frames: true });
+  const stallStart = () => { h.video.readyState = 2; h.video.emit('waiting'); h.advance(1100, { move: false }); };
+  const stallEnd = () => { h.video.readyState = 4; h.video.emit('playing'); h.advance(3100, { frames: true }); };
+  const stall = () => { stallStart(); stallEnd(); };
+  // The current host delivered its last fragment at about 2 Mbps, under the video's 9 Mbps.
+  const done = h.request(media(), 'bytes=0-1048575'); h.advance(4000, { frames: true }); done.progress(1048576); done.complete(1048576);
+  // Two manual tests that never finish stretch the automatic back-off to 20 s.
+  for (let i = 0; i < 2; i++) { assert.equal(h.api.retry(), true); h.advance(4100, { frames: true }); await h.flush(); if (!i) h.advance(10100, { frames: true }); }
+  assert.equal(h.pending.length, 4);
+  h.advance(10100, { frames: true }); await h.flush(); assert.equal(h.pending.length, 4, 'nothing automatic while playing well');
+  stall(); await h.flush(); assert.equal(h.pending.length, 4, 'one stall is not enough');
+  stallStart(); await h.flush(); assert.equal(h.pending.length, 6, 'the second stall within a minute starts a race before the back-off ends');
+  await h.deliver(h.pending[4]); stallEnd();
+  let session = h.kernel.getState().session; const winner = new URL(h.pending[4].url).hostname;
+  assert.equal(session.lastRace.trigger, 'stalls'); assert.equal(session.lastRace.stalled, true);
+  assert.equal(session.switches.at(-1).scope, 'video', 'a win after real stalls moves the whole video');
+  assert.equal(session.nextAutomaticAt, session.nextTestAt, 'a race that answered stalls resets the back-off');
+  const next = h.request(media(), 'bytes=1048576-2097151');
+  assert.equal(new URL(next.url).hostname, winner);
+  h.advance(300, { frames: true }); next.progress(1048576); next.complete(1048576);
+  stall(); await h.flush();
+  assert.ok(h.api.getState().events.some(row => row.type === 'switch-stalled' && row.host === winner), 'the stall on the new host is reported');
+  const history = JSON.parse([...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.'))[1]);
+  assert.ok(history.rows.some(row => row.host === winner && row.failedAt > 0), 'the new host is recorded as failed');
+  h.advance(10000, { frames: true }); await h.flush();
+  assert.equal(h.pending.length, 8, 'and the next race starts as soon as the minimum gap allows');
+  session = h.kernel.getState().session; assert.equal(session.lastRace.trigger, 'stalls');
+  h.close();
+});

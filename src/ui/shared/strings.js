@@ -96,7 +96,7 @@ export const strings = Object.freeze({
   keepsLatest: ['保留最近 {n} 条', 'Keeps the latest {n}'], newRecords: ['{n} 条新记录', '{n} new records'], noRecords: ['没有符合条件的记录', 'No matching records'],
   categoryPlayback: ['播放', 'Playback'], categoryServer: ['线路', 'Server'], categoryProblem: ['异常', 'Problem'], categorySystem: ['系统', 'System'],
   eventRecovered: ['卡顿已恢复', 'Recovered from a stall'], eventStall: ['画面卡住', 'Playback stalled'],
-  eventTest: ['测速', 'Speed test'], eventSwitch: ['换线', 'Switched server'],
+  eventTest: ['测速', 'Speed test'], eventSwitch: ['换线', 'Switched server'], eventSwitchStalled: ['换线后仍卡顿', 'Still stalling after a switch'],
   eventTimeout: ['请求超时', 'Request timed out'], eventCancelled: ['请求取消', 'Request cancelled'], eventFailed: ['请求失败', 'Request failed'],
   eventRequest: ['下载视频片段', 'Downloaded a segment'], eventRouting: ['选择请求线路', 'Chose a request server'], eventAssessment: ['网络评估', 'Network check'],
   eventRetry: ['提前重试片段', 'Retried a segment early'], eventRetryObserved: ['片段已重试', 'Segment retried'], eventRetryDisabled: ['本页停用提前重试', 'Early retry turned off for this page'],

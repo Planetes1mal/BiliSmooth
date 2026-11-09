@@ -1,6 +1,7 @@
-// Watches the current <video> and, every DELIVERY_TICK_MS, asks the delivery policy whether an
-// in-flight video Range is stuck, short or failing, or an audio Range is stuck; a verdict starts one race.
-import { constants as C, decide } from '../core/delivery-policy.js';
+// Watches the current <video> and, every DELIVERY_TICK_MS, starts one race when the viewer keeps stalling, when a host
+// just switched to stalls again, or when the delivery policy finds an in-flight video Range stuck, short, lagging or
+// failing, or an audio Range stuck.
+import { constants as C, decide, behindCount, countedStalls } from '../core/delivery-policy.js';
 
 const playerEvents = ['waiting', 'stalled', 'playing', 'canplay', 'suspend', 'pause', 'seeking', 'seeked', 'emptied', 'ended', 'error'];
 
@@ -36,7 +37,20 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
     if (!active() || config().selection !== 'auto' || !config().stallRecovery || document?.hidden || !watchedVideo || watchedVideo.ended || watchedVideo.error) return;
     const evidence = playbackEvidence(), session = delivery.current();
     if (!evidence || !session || !evidence.startupPending && (watchedVideo.paused || watchedVideo.seeking)) return;
-    const row = ledger.retained(session.cid), at = now(), epoch = ledger.epoch();
+    const row = ledger.retained(session.cid), at = now(), epoch = ledger.epoch(), wall = wallNow();
+    // Stalls the viewer saw that no race has answered yet. They lift the automatic back-off and, when a race wins,
+    // move the whole video rather than one fragment.
+    const stalls = countedStalls(evidence.stalls, { since: row.stallsHandledAt, now: wall }), stalled = stalls.length > 0;
+    // A stall on the host a whole-video switch just moved to: that host failed, and the next race starts at once.
+    const lastSwitch = row.switches.filter(change => change.scope === 'video').at(-1);
+    const regret = lastSwitch && !lastSwitch.stalledAt && stalls.find(stall => stall.host === lastSwitch.toHost
+      && stall.at >= lastSwitch.at && stall.at - lastSwitch.at <= C.SWITCH_VERIFY_MS);
+    if (regret) {
+      lastSwitch.stalledAt = regret.at; ledger.noteStall(session.cid, lastSwitch.toHost, regret.at);
+      log('switch-stalled', { host: lastSwitch.toHost, afterMs: regret.at - lastSwitch.at });
+    }
+    if ((regret || lastSwitch?.stalledAt > row.stallsHandledAt || stalls.length >= C.STALL_TRIGGER_COUNT)
+      && race.testRoutes({ trigger: 'stalls', stalled: true })) { row.stallsHandledAt = wall; return; }
     for (const request of ledger.mediaRequests.values()) {
       if (request.cid !== session.cid || request.networkEpoch !== epoch || request.mediaGeneration !== evidence.mediaGeneration
         || request.player !== watchedVideo && !(request.player === null && evidence.startupPending) || request.hiddenOverlap) continue;
@@ -52,9 +66,10 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
         rangeBytes, transferMs: request.firstByteAt === null ? 0 : at - request.firstByteAt, loadedBytes: request.bytes,
         goodputBps: rate, remainingMs: rate > 0 ? (rangeBytes - request.bytes) * 8000 / rate : Infinity,
         bufferWallSeconds: wallBuffer(evidence), requiredBps: requiredBps * evidence.rate,
-        recent: { bytes: measured?.recentBytes || 0, elapsedMs: measured?.recentMs || 0, goodputBps: measured?.recentBps ?? null },
+        recent: { bytes: measured?.recentBytes || 0, elapsedMs: measured?.recentMs || 0, goodputBps: measured?.recentBps ?? null,
+          behind: behindCount(measured?.paces, evidence.rate) },
         now: wallNow(), failedAt: row.failures.filter(failure => failure.host === request.host).map(failure => failure.at) });
-      if (trigger && race.testRoutes({ request, trigger })) { row.raced.add(key); break; }
+      if (trigger && race.testRoutes({ request, trigger, stalled })) { row.raced.add(key); if (stalled) row.stallsHandledAt = wall; break; }
     }
   }
   function start() {

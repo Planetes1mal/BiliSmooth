@@ -24,7 +24,7 @@ export function create() {
     let row = hosts.get(sample.host);
     if (!row) {
       row = { fast: average(C.THROUGHPUT_FAST_HALF_LIFE_MS), slow: average(C.THROUGHPUT_SLOW_HALF_LIFE_MS),
-        totalBytes: 0, recent: [] };
+        totalBytes: 0, recent: [], paces: [] };
       hosts.set(sample.host, row);
     }
     const rate = sample.bytes * 8000 / sample.elapsedMs;
@@ -36,13 +36,18 @@ export function create() {
     }
     row.recent.splice(0, index); row.recentBytes = bytes; row.recentMs = elapsedMs;
     row.lastFragment = { range: sample.range, firstByteMs: sample.firstByteMs, elapsedMs: sample.elapsedMs, completedAt: sample.completedAt };
+    // Pace of a whole fragment: its media time at the declared bit rate against its download time.
+    if (sample.outcome === 'complete' && sample.bandwidth > 0) {
+      row.paces.push({ mediaMs: sample.bytes * 8000 / sample.bandwidth, elapsedMs: sample.elapsedMs });
+      if (row.paces.length > C.LAG_WINDOW) row.paces.shift();
+    }
     return true;
   }
   function snapshot() {
     return [...hosts].map(([host, row]) => ({ host,
       goodputBps: row.totalBytes >= C.THROUGHPUT_TRUST_MIN_BYTES ? Math.min(row.fast.value(), row.slow.value()) : null,
       ttfbMedianMs: median(row.recent.map(sample => sample.firstByteMs)),
-      recentBytes: row.recentBytes, recentMs: row.recentMs, recentBps: row.recentBytes * 8000 / row.recentMs,
+      recentBytes: row.recentBytes, recentMs: row.recentMs, recentBps: row.recentBytes * 8000 / row.recentMs, paces: row.paces.map(pace => ({ ...pace })),
       lastFragment: { ...row.lastFragment } }));
   }
   return { record, snapshot };

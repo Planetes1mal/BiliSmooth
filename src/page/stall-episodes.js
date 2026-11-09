@@ -35,7 +35,8 @@ export function createStallEpisodes({ now, wallNow, log }) {
     if (['buffering', 'frozen'].includes(playback)) {
       healthySince = null;
       if (!active) {
-        active = { startedAt: wallNow(), kind: playback, fromHost: actualHost, observedStallMs: 0, seekingMs: 0, unobservedMs: 0, seekTransitions: 0 };
+        active = { startedAt: wallNow(), kind: playback, fromHost: actualHost, buffer: Number.isFinite(buffer) ? buffer : null,
+          observedStallMs: 0, seekingMs: 0, unobservedMs: 0, seekTransitions: 0 };
         counters.stalls++; if (playback === 'frozen') counters.frameStalls++;
         log(playback === 'frozen' ? 'frame-stalled' : 'stall', { host: actualHost, buffer, ageMs: frameHealth.ageMs });
       }

@@ -24,6 +24,7 @@ export function describe(row, t, lang) {
     case 'stall-ended': category = 'playback'; title = 'eventStallEnded'; add(seconds(row.durationMs)); break;
     case 'race': category = 'server'; title = 'eventTest'; add(name(row.host)); if (finite(row.bytes)) add((row.bytes / 1e6).toFixed(1) + ' MB'); break;
     case 'switch': category = 'server'; title = 'eventSwitch'; add(route()); break;
+    case 'switch-stalled': category = 'problem'; title = 'eventSwitchStalled'; add(name(row.host)); break;
     case 'route': category = 'server'; title = 'eventRouting'; add(route()); break;
     case 'transfer': {
       const failed = ['timeout', 'network-error', 'http-error'].includes(row.outcome);

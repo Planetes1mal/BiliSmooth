@@ -135,8 +135,11 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
   // The kernel reads this snapshot; no refresh, callbacks or network decisions happen here.
   function evidence() {
     bind();
+    // Recent stall starts (wall time) for the kernel's stall trigger; seeking and startup grace never start one.
+    const stalls = [...episodes.episodes().slice(-12), episodes.active()].filter(Boolean)
+      .map(episode => ({ at: episode.startedAt, kind: episode.kind, buffer: episode.buffer ?? null, host: episode.fromHost || null }));
     return { player, sampledAt, frameHealth: { ...current.frameHealth }, playback: current.playback, buffer: bufferSeconds(),
-      rate: player?.playbackRate || 1, mediaGeneration, startupPending: startup.pending(player) };
+      rate: player?.playbackRate || 1, mediaGeneration, startupPending: startup.pending(player), stalls };
   }
   return { bind, refresh, observeEpisode, onVisibilityChange, suspend, resume, evidence, active, bufferSeconds, bufferWallSeconds,
     player: () => player, current: () => current, availability: () => availability, generation: () => mediaGeneration,

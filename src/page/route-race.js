@@ -8,11 +8,13 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
   function stop() { const round = measuredRace; measuredRace = null; round?.controller.abort(); }
   function stopIfOtherVideo() { if (measuredRace && measuredRace.cid !== delivery.current()?.cid) stop(); }
   function onFragmentComplete(key, host) { if (measuredRace?.key === key) measuredRace.completedHost ||= host; }
-  function testRoutes({ request: selectedRequest, trigger = 'manual' } = {}) {
+  // stalled: the viewer saw a stall no race has answered. It lifts the automatic back-off, resets it after the race,
+  // and makes a win move the whole video.
+  function testRoutes({ request: selectedRequest, trigger = 'manual', stalled = false } = {}) {
     const session = delivery.current();
     if (!active() || config().selection !== 'auto' || document?.hidden || measuredRace || !session || typeof nativeFetch !== 'function') return false;
     const row = ledger.retained(session.cid), at = wallNow(), epoch = ledger.epoch();
-    if (row.switchCount >= C.MAX_SWITCHES_PER_VIDEO || at < row.nextTestAt || trigger !== 'manual' && at < row.nextAutomaticAt) return false;
+    if (row.switchCount >= C.MAX_SWITCHES_PER_VIDEO || at < row.nextTestAt || trigger !== 'manual' && !stalled && at < row.nextAutomaticAt) return false;
     const request = selectedRequest || ledger.raceableRequest(session);
     if (!request || request.hiddenOverlap) return false;
     const match = /^bytes=(\d+)-(\d+)$/.exec(request.range);
@@ -31,18 +33,19 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const player = watchedVideo(), requiredBps = session.requiredBps * (player?.playbackRate || 1);
     // An audio sample is one small segment: it moves only its own Range and never rates a host.
     const audio = request.representationKind === 'audio';
-    const keepHost = audio || trigger === 'stuck' && requiredBps > 0 && sustained >= requiredBps * C.SHORTFALL_RATE_FACTOR
+    const keepHost = audio || trigger === 'stuck' && !stalled && requiredBps > 0 && sustained >= requiredBps * C.SHORTFALL_RATE_FACTOR
       && !row.failures.some(failure => failure.host === currentHost);
     if (trigger === 'stuck' && !audio) ledger.noteHostFailure(request, currentHost);
     const currentRate = request.bytes * 8000 / ((request.completedAt || now()) - request.startedAt) || (request.completedAt ? sustained : 0);
     const rate = Math.min(currentRate, measured?.recentBps ?? Infinity);
     const currentMs = rate > 0 ? (end - start + 1) * 8000 / rate : Infinity;
-    const record = { at, networkEpoch: epoch, currentHost, requestId: request.id, track: audio ? 'audio' : 'video', trigger, range: `bytes=${start}-${end}`, contenders: targets.map(target => target.host),
+    const record = { at, networkEpoch: epoch, currentHost, requestId: request.id, track: audio ? 'audio' : 'video', trigger, stalled, range: `bytes=${start}-${end}`, contenders: targets.map(target => target.host),
       currentMs: Number.isFinite(currentMs) ? currentMs : null, verdict: null, winner: null, runnerUp: null, samples: [], switched: false };
     row.races.push(record);
     session.lastRace = record;
     function decided() {
-      row.automaticDelayMs = row.automaticDelayMs ? row.automaticDelayMs * C.RACE_COOLDOWN_MULTIPLIER : C.RACE_COOLDOWN_MS;
+      // Back-off doubles only while the viewer is not stalling; a race that answered real stalls starts it over.
+      row.automaticDelayMs = !stalled && row.automaticDelayMs ? row.automaticDelayMs * C.RACE_COOLDOWN_MULTIPLIER : C.RACE_COOLDOWN_MS;
       row.nextTestAt = wallNow() + C.RACE_COOLDOWN_MS; row.nextAutomaticAt = wallNow() + row.automaticDelayMs;
     }
     const key = ledger.fragmentKey(request.originalUrl, request.range);
