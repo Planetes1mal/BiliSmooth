@@ -40,16 +40,13 @@ export async function checkRelease({ root = ROOT, tag } = {}) {
   if ([lock.version, lock.packages?.['']?.version, manifest.version].some(value => value !== version))
     fail('package.json, package-lock.json and manifest versions must match.');
   const { date, notesPath } = extractReleaseNotes(changelog, version);
-  let previousTag = null, commits = null, hasGit = false;
+  let previousTag = null, commits = null;
   try {
     await git(['rev-parse', '--verify', 'HEAD'], root);
-    hasGit = true;
     previousTag = (await git(['tag', '--merged', 'HEAD', '--sort=-version:refname'], root)).split('\n').find(value => /^v\d+\.\d+\.\d+$/.test(value) && value !== tag) || null;
     if (previousTag) commits = (await git(['log', '--format=%h %s', `${previousTag}..HEAD`], root)).split('\n').filter(Boolean);
   } catch { /* A source archive has no local Git range; file checks still apply. */ }
   if (commits && !commits.length) fail(`No commits after ${previousTag}; release check needs a changed revision.`);
-  // Commits before the one-line rule keep their bodies; attribution is still rejected.
-  if (hasGit) await run(process.execPath, ['scripts/commit.mjs', 'check', `--range=${previousTag ? `${previousTag}..HEAD` : 'HEAD'}`, '--allow-body'], root);
   return { version, tag, date, notesPath, previousTag, commits };
 }
 

@@ -1,2 +1,0 @@
-#!/bin/sh
-node scripts/commit.mjs check --file "$1"

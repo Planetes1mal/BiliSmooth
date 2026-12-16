@@ -27,8 +27,6 @@
     "check:surface": "node scripts/check.mjs surface",
     "check:xhr": "node scripts/check.mjs xhr",
     "check:benchmark": "node scripts/check.mjs benchmark",
-    "commit": "node scripts/commit.mjs",
-    "commit:check": "node scripts/commit.mjs check",
     "package": "node scripts/release.mjs package",
     "verify:package": "node scripts/release.mjs verify-package",
     "release:check": "node scripts/release.mjs check",
