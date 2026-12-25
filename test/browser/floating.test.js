@@ -18,13 +18,13 @@ after(async () => { await browser?.close(); });
 
 const PAGE = '<!doctype html><style>body{margin:0;background:#fff}.bpx-player-container{position:absolute;left:120px;top:90px;width:1100px;height:620px;background:#18191c}.right-container{position:absolute;left:1250px;top:60px;width:380px;height:900px;background:#e3e5e7}#outside{position:absolute;left:400px;top:20px}</style><button id="outside">page</button><div class="bpx-player-container"><div class="bpx-player"><video></video></div></div><aside class="right-container"></aside>';
 
-async function fixture({ path: page = '/video/BV1u2bg6XECo', state = {}, ...options } = {}) {
+async function fixture({ origin = 'https://www.bilibili.com', path: page = '/video/BV1u2bg6XECo', state = {}, ...options } = {}) {
   const context = await browser.newContext({ viewport: { width: 1680, height: 940 }, ...options });
-  await context.route('https://www.bilibili.com/**', route => route.fulfill({ contentType: 'text/html', body: PAGE }));
+  await context.route(origin + '/**', route => route.fulfill({ contentType: 'text/html', body: PAGE }));
   const tab = await context.newPage(), errors = [];
   tab.setDefaultTimeout(5000);
   tab.on('pageerror', error => errors.push(error.message));
-  await tab.goto('https://www.bilibili.com' + page);
+  await tab.goto(origin + page);
   for (const file of ['dist/extension/settings.js', 'src/ui/motion-runtime.js']) await tab.addScriptTag({ path: path.join(root, file) });
   await tab.evaluate(extra => {
     const listeners = new Set(), config = BiliSmoothSettings.normalize(extra.config || {});
@@ -116,6 +116,94 @@ test('a header that renders after the first placement sends the collapsed contro
   const header = await rect(page.locator('.bili-header')), after = await rect(host);
   assert.ok(overlaps(before, header), 'the first placement sat where the header renders');
   assert.ok(!overlaps(after, header), 'the control moved off the header');
+  await context.close();
+});
+
+test('a page that adds a button on every frame is scanned a few times, not once per frame, and the last button still counts', async () => {
+  const { page, context, host } = await fixture();
+  await host.waitFor({ state: 'visible' });
+  const result = await page.evaluate(async () => {
+    const query = document.querySelectorAll; let scans = 0, frames = 0;
+    document.querySelectorAll = function (selector) { if (selector.startsWith('a[href]')) scans++; return query.call(this, selector); };
+    const box = document.querySelector('#bilismooth-floating').getBoundingClientRect(), end = performance.now() + 900;
+    while (performance.now() < end) {
+      await new Promise(requestAnimationFrame);
+      document.body.insertAdjacentHTML('beforeend', '<button style="position:fixed;left:0;top:0;width:8px;height:8px"></button>'); frames++;
+    }
+    document.body.insertAdjacentHTML('beforeend', `<button id="last" style="position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px"></button>`);
+    await new Promise(resolve => setTimeout(resolve, 400));
+    return { scans, frames };
+  });
+  assert.ok(result.frames > 20 && result.scans >= 2 && result.scans <= 9, JSON.stringify(result));
+  assert.ok(!overlaps(await rect(host), await rect(page.locator('#last'))), 'the control moved off the last button');
+  await context.close();
+});
+
+test('a scroll ends the settling, even when the page returns to the same position', async () => {
+  const { page, context, host } = await fixture();
+  await host.waitFor({ state: 'visible' });
+  await page.evaluate(async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div style="height:4000px"></div>');
+    const scrolled = () => new Promise(resolve => addEventListener('scroll', resolve, { once: true }));
+    let done = scrolled(); scrollTo(0, 200); await done; done = scrolled(); scrollTo(0, 0); await done;
+  });
+  const before = await rect(host);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div class="bili-header" style="position:fixed;left:0;top:0;width:100%;height:64px;background:#fff"></div>'));
+  await page.waitForTimeout(400);
+  assert.deepEqual(await rect(host), before);
+  await context.close();
+});
+
+test('a change that waits for its scan still counts when a scroll, the pointer, a press, opening the panel or the end of the window comes first', async () => {
+  for (const [name, next, stays] of [
+    ['scroll', page => page.evaluate(() => scrollTo(0, 150))],
+    ['pointer', (page, at) => page.mouse.move(at.x + 20, at.y + 20)],
+    ['press', page => page.evaluate(() => document.querySelector('#bilismooth-floating').shadowRoot.querySelector('#entry').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, isPrimary: true, pointerType: 'touch', bubbles: true, composed: true })))],
+    ['open', page => page.evaluate(() => BiliSmoothFloating.open())],
+    ['end', page => page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 5000; })],
+    ['scroll to a link', page => page.evaluate(() => scrollTo(0, 150)), true]
+  ]) {
+    const { page, context, host } = await fixture();
+    await host.waitFor({ state: 'visible' });
+    const at = await rect(host);
+    await page.evaluate(async ({ at, covers }) => {
+      const add = style => document.body.insertAdjacentHTML('beforeend', `<button style="${style}"></button>`), frames = async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); };
+      document.body.insertAdjacentHTML('beforeend', '<div style="height:4000px"></div>');
+      add(`position:absolute;left:${at.x}px;top:${at.y + 150}px;width:40px;height:40px`);
+      await new Promise(resolve => setTimeout(resolve, 600));
+      add('position:fixed;left:0;top:0;width:8px;height:8px'); await frames();
+      add(covers ? `position:fixed;left:${at.x}px;top:${at.y}px;width:40px;height:40px` : 'position:fixed;left:0;top:0;width:8px;height:8px'); await frames();
+    }, { at, covers: !stays });
+    await next(page, at); await page.waitForTimeout(400);
+    const now = await rect(host);
+    if (stays) assert.deepEqual(now, at, name);
+    else assert.ok(!overlaps(now, at), name);
+    if (name === 'pointer') assert.equal(await phase(page), 'edge', 'the preview stays closed when the control leaves the pointer');
+    await context.close();
+  }
+});
+
+test('a resize while the page renders judges the corner against the page at its new size', async () => {
+  const { page, context, host } = await fixture();
+  await host.waitFor({ state: 'visible' });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button style="position:fixed;right:480px;top:0;width:130px;height:60px"></button>'));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    const add = () => { document.body.insertAdjacentHTML('beforeend', '<button style="position:fixed;left:0;top:0;width:8px;height:8px"></button>'); if (innerWidth > 1200) requestAnimationFrame(add); };
+    add();
+  });
+  await page.setViewportSize({ width: 1200, height: 940 }); await page.waitForTimeout(400);
+  const box = await rect(host);
+  assert.deepEqual([box.x, box.y], [1152, 8]);
+  await context.close();
+});
+
+test('other Bilibili hosts get no control and no page watchers, and Reset position still answers', async () => {
+  const { page, context, host, errors } = await fixture({ origin: 'https://live.bilibili.com', path: '/123' });
+  assert.equal(await host.count(), 0);
+  assert.deepEqual(await page.evaluate(() => ['pushState', 'replaceState'].map(name => Object.hasOwn(history, name))), [false, false]);
+  assert.equal(await page.evaluate(() => BiliSmoothFloating.resetPosition()), true);
+  assert.deepEqual(errors, []);
   await context.close();
 });
 

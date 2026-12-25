@@ -12,12 +12,13 @@ import { viewport, viewportMarker, within, corner, snapCandidate, fullscreen, cr
 const POSITION_KEY = 'bilismooth.panel.position.v3';
 const ORDER = { edge: 0, preview: 1, panel: 2 };
 const CORNERS = ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'];
-const SETTLE_MS = 5000;
+const SETTLE_MS = 5000, SCAN_INTERVAL_MS = 150;
 const WIDTH = { preview: 256, panel: 312 };
 
 function boot(scope) {
   const document = scope.document, runtime = scope.BiliSmoothRuntime, settings = scope.BiliSmoothSettings, engine = scope.BiliSmoothMotion;
   if (!document || !runtime || !settings || scope.BiliSmoothFloating) return;
+  if (!/^(?:www\.)?bilibili\.com$/i.test(scope.location.hostname)) { scope.BiliSmoothFloating = { resetPosition: () => true }; return; }
   const darkQuery = scope.matchMedia('(prefers-color-scheme: dark)'), reduceQuery = scope.matchMedia('(prefers-reduced-motion: reduce)');
   const cleanups = [], opening = new Map();
   let host, shadow, protection, snapHint, domObserver;
@@ -26,6 +27,7 @@ function boot(scope) {
   let drag = null, deferredLayout = false, positionAnimation = null, morph = null, morphSerial = 0;
   let anchor = null, snapped = { x: null, y: null }, preference = 'bottomRight', lastPlacement = null, settle = null;
   let menu = null, busy = false, feedback = { text: '', tone: '', kind: '' }, route = '', generation = null, wasFullscreen = false, testSeen = false;
+  let scannedAt = -Infinity, scannedBounds = '', scanTimer = null;
   let renderFrame = null, layoutFrame = null, hostSize = '', unsubscribe = null, openingSerial = 0, signature = '';
   // Settings → Floating control → Show on video pages; off leaves the control unmounted until it is turned on again.
   let allowed = runtime.getConfig().showFloating !== false;
@@ -47,7 +49,7 @@ function boot(scope) {
   // Only video, bangumi and list playback paths get a control, with or without a language prefix (/en/, /zh-Hans/),
   // and only while the setting allows it.
   function routeKey() {
-    if (!allowed || !/^(?:www\.)?bilibili\.com$/i.test(scope.location.hostname)) return '';
+    if (!allowed) return '';
     const path = scope.location.pathname;
     if (/^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?(?:video\/(?:BV[a-z0-9]+|av\d+)|bangumi\/play\/(?:ep|ss)\d+)\/?$/i.test(path)) return path;
     if (!/^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?list\/(?:watchlater|ml\d+)\/?$/i.test(path)) return '';
@@ -343,7 +345,8 @@ function boot(scope) {
     const bounds = viewport(scope), maxHeight = Math.max(0, bounds.height - 2 * INSET), maxWidth = Math.max(0, bounds.width - 2 * INSET);
     if (maxWidth < 44 || maxHeight < 44) { conceal('viewport-too-small'); return; }
     // Page regions matter only while a corner is being chosen or the placement settles.
-    if (scan && (!anchor || settling())) protection.scan();
+    const watching = scanTimer !== null || settling();
+    if (scan && (!anchor || watching)) scanRegions(bounds);
     const wasConcealed = host.hidden && !!host.dataset.hiddenReason;
     host.style.setProperty('--max-height', maxHeight / bounds.scaleY + 'px');
     host.hidden = false;
@@ -356,7 +359,7 @@ function boot(scope) {
       at = within({ x: anchor.x - (anchor.xSide === 'right' ? width : 0), y: anchor.y - (anchor.ySide === 'bottom' ? height : 0) }, width, height, bounds);
       // The page keeps rendering after the first placement (the header arrives late): while the control settles,
       // collapsed and untouched, a region that grows under it sends it to another corner.
-      if (settling() && phase === 'edge' && !pointerInside && !protection.safe(at, width, height, bounds)) chosen = true;
+      if (watching && phase === 'edge' && !pointerInside && !protection.safe(at, width, height, bounds)) chosen = true;
       else if (!settling()) settle = null;
     }
     if (chosen) {
@@ -369,6 +372,19 @@ function boot(scope) {
     if (wasConcealed) queueRender();
     host.dataset.layoutRevision = String((Number(host.dataset.layoutRevision) || 0) + 1);
   }
+  function scanRegions(bounds) {
+    const at = scope.performance.now(), current = Object.values(bounds).join(), wait = anchor && current === scannedBounds ? scannedAt + SCAN_INTERVAL_MS - at : 0;
+    if (wait > 0) { scanTimer ??= scope.setTimeout(() => { scannedAt = -Infinity; queueLayout(); }, wait); return; }
+    scope.clearTimeout(scanTimer);
+    scanTimer = null; scannedAt = at; scannedBounds = current;
+    protection.scan(anchor && settle);
+  }
+  function flushScan() {
+    if (scanTimer === null) return false;
+    const { left, top } = host.style;
+    scannedAt = -Infinity; place(true);
+    return host.style.left !== left || host.style.top !== top;
+  }
   // The preferred corner, then the others; when none is clear, the one that covers the least.
   function chooseCorner(width, height, bounds) {
     const candidates = [...new Set([preference, 'topRight', 'bottomLeft', 'topLeft', 'bottomRight'])].map(name => corner(name, width, height, bounds));
@@ -376,7 +392,7 @@ function boot(scope) {
       || candidates.reduce((best, candidate) => protection.covered(candidate, width, height) < protection.covered(best, width, height) ? candidate : best);
   }
   // Settling ends after SETTLE_MS, on the first scroll, or as soon as the user touches the control.
-  function settling() { return !!settle && scope.performance.now() < settle.until && scope.scrollX === settle.x && scope.scrollY === settle.y; }
+  function settling() { return !!settle && scope.performance.now() < settle.until; }
   function queueLayout() {
     if (layoutFrame !== null || suspended) return;
     layoutFrame = scope.requestAnimationFrame(() => { layoutFrame = null; syncLifecycle(); if (mounted) place(true); });
@@ -394,7 +410,7 @@ function boot(scope) {
   // ——— Phases ———
   function clearHover() { if (hoverTimer !== null) scope.clearTimeout(hoverTimer); hoverTimer = null; }
   function setPhase(next, { animate = true, focus = false, relayout = true } = {}) {
-    if (next !== 'edge') settle = null;
+    if (next !== 'edge') { flushScan(); settle = null; }
     if (!mounted || drag || (next !== 'edge' && fullscreen(scope))) return;
     clearHover();
     hideSnapHint();
@@ -558,6 +574,7 @@ function boot(scope) {
   function startDrag(event, mover) {
     if (event.button !== 0 || !event.isPrimary || drag) return;
     if (event.composedPath().some(node => node instanceof scope.Element && node !== mover && node.matches?.('button') && mover.contains(node))) return;
+    if (flushScan()) return;
     touchEntry = event.pointerType === 'touch' && phase === 'edge';
     clearHover();
     const held = positionAnimation && { anchor, snapped };
@@ -573,6 +590,7 @@ function boot(scope) {
   }
   function keyboardMove(event) {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return;
+    flushScan();
     event.preventDefault();
     clearHover();
     if (event.key === 'Home') { moveToCorner('reset'); return; }
@@ -625,7 +643,7 @@ function boot(scope) {
     });
     for (const node of shadow.querySelectorAll('.body [data-action]')) listen(node, 'click', () => void act(node.dataset.action));
     listen(host, 'pointerenter', event => {
-      if (event.pointerType !== 'mouse') return;
+      if (event.pointerType !== 'mouse' || flushScan()) return;
       pointerInside = true;
       settle = null;
       previewDismissed = false;
@@ -751,7 +769,10 @@ function boot(scope) {
   listen(scope, 'resize', queueLayout);
   if (scope.visualViewport) { listen(scope.visualViewport, 'resize', queueLayout); listen(scope.visualViewport, 'scroll', queueLayout); }
   // Scrolling moves page regions under a fixed control; that matters only before the first placement.
-  listen(scope, 'scroll', () => { if (!anchor) queueLayout(); }, { passive: true, capture: true });
+  listen(scope, 'scroll', () => {
+    if (settle && (scope.scrollX !== settle.x || scope.scrollY !== settle.y)) { flushScan(); settle = null; }
+    if (!anchor) queueLayout();
+  }, { passive: true, capture: true });
   listen(darkQuery, 'change', queueRender);
   listen(reduceQuery, 'change', syncMotion);
   listen(document, 'visibilitychange', () => { if (document.hidden) conceal('document-hidden'); else { syncLifecycle(); queueRender(); queueLayout(); } });

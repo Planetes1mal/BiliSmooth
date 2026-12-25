@@ -79,21 +79,27 @@ export function createProtection(scope, host, onChange) {
   let rects = [], observed = new Set();
   const resizeObserver = typeof scope.ResizeObserver === 'function' ? new scope.ResizeObserver(onChange) : null;
   const playerObserver = new scope.MutationObserver(onChange);
-  function visibleRect(node) {
+  function scrolls(node) {
+    while (node.offsetParent && scope.getComputedStyle(node).position !== 'sticky') node = node.offsetParent;
+    return node === document.body;
+  }
+  function visibleRect(node, dx, dy) {
     if (node === host || host.contains(node) || node.closest?.('[hidden]')) return null;
-    const rect = node.getBoundingClientRect();
+    let rect = node.getBoundingClientRect();
+    if ((dx || dy) && scrolls(node)) rect = new scope.DOMRect(rect.x + dx, rect.y + dy, rect.width, rect.height);
     if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.bottom <= 0 || rect.left >= scope.innerWidth || rect.top >= scope.innerHeight) return null;
     const style = scope.getComputedStyle(node);
     return style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0' ? null : rect;
   }
-  function scan() {
+  function scan(origin) {
+    const dx = origin ? scope.scrollX - origin.x : 0, dy = origin ? scope.scrollY - origin.y : 0;
     const regions = [...document.querySelectorAll(protectedSelector)].filter(node => node !== host);
-    const visibleRegions = regions.map(node => [node, visibleRect(node)]).filter(([, rect]) => rect);
+    const visibleRegions = regions.map(node => [node, visibleRect(node, dx, dy)]).filter(([, rect]) => rect);
     rects = visibleRegions.map(([, rect]) => rect);
     const controls = [];
     for (const node of document.querySelectorAll(interactiveSelector)) {
       if (visibleRegions.some(([region]) => region === node || region.contains(node))) continue;
-      const rect = visibleRect(node);
+      const rect = visibleRect(node, dx, dy);
       if (rect) { rects.push(rect); controls.push(node); }
     }
     if (resizeObserver) {
