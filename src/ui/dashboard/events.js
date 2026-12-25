@@ -25,6 +25,7 @@ export function describe(row, t, lang) {
     case 'race': category = 'server'; title = 'eventTest'; add(name(row.host)); if (finite(row.bytes)) add(size(row.bytes)); break;
     case 'switch': category = 'server'; title = 'eventSwitch'; add(route()); break;
     case 'switch-stalled': category = 'problem'; title = 'eventSwitchStalled'; add(name(row.host)); break;
+    case 'fixed-unavailable': category = 'problem'; title = 'eventFixedUnavailable'; add(name(row.host)); break;
     case 'route': category = 'server'; title = 'eventRouting'; add(route()); break;
     case 'transfer': {
       if (row.outcome === 'synthetic-timeout') return null;

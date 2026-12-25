@@ -139,7 +139,7 @@ test('startup automatic comparison respects user pause, visibility and configura
   ]) {
     const h = harness({ initial: preparing, config }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
     const xhr = h.request(); mutate(h); h.advance(2500, { move: false }); await h.flush();
-    assert.equal(h.pending.length, 0, name); assert.equal(new URL(xhr.url).hostname, A, name); h.close();
+    assert.equal(h.pending.length, 0, name); assert.equal(new URL(xhr.url).hostname, config.selection === 'fixed' ? B : A, name); h.close();
   }
 });
 

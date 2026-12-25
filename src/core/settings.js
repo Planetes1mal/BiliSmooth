@@ -64,6 +64,8 @@ export function normalize(value) {
   // A fixed route on a host that can no longer be fixed (Akamai, a shared UPOS host) becomes automatic.
   const fixedHost = cleanHost(value?.pcdnHost);
   if (value?.selection === 'fixed' && (/\.akamaized\.net$/.test(fixedHost) || uposHost.test(fixedHost) && sharedUpos(fixedHost))) result.selection = 'auto';
+  if (result.mode === 'force') result.mode = 'bad-only';
+  result.rewriteAkamai = false;
   return result;
 }
 const settings = Object.freeze({ defaults, normalize, patch, candidatePool, fixedHosts, customHostsMax, accents, floatingEntryTypes, isCdnHost, cacheKey });

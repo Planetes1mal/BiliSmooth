@@ -74,17 +74,14 @@ test('compatibility relay all, resource-format-only and direct modes retain thei
     'https://' + A + '/v1/resource/video.m4s?sign=x');
 });
 
-test('scheduler source, alternate ports and international inclusion have independent switches', () => {
+test('scheduler sources and alternate ports have independent switches; ordinary addresses stay', () => {
   const scheduled = media('node.szbdyd.com') + '&xy_usource=' + B;
   assert.equal(policy.createPolicy({}).route(scheduled).url, media(B) + '&xy_usource=' + B);
   const unusual = media(A + ':8443');
   assert.equal(policy.createPolicy({ pcdnHost: B }).route(unusual).url, media(B));
   assert.equal(policy.createPolicy({ pcdnHost: B, portHeuristic: false }).route(unusual).url, unusual);
-  const international = media('upos-hz-mirrorakam.akamaized.net');
-  assert.equal(policy.createPolicy({ selection: 'fixed', rewriteAkamai: true }).route(international).url, media(A));
-  assert.equal(policy.createPolicy({ selection: 'fixed', mode: 'force', pcdnHost: B }).route(media(A)).url, media(B));
-  assert.equal(policy.createPolicy({ selection: 'fixed', mode: 'force', pcdnHost: B }).route(international).url, media(B));
-  for (const raw of [media(A), international]) assert.equal(policy.createPolicy({ mode: 'force', rewriteAkamai: true, pcdnHost: B }).route(raw).url, raw);
+  for (const raw of [media(A), media('upos-hz-mirrorakam.akamaized.net')]) for (const selection of ['auto', 'fixed'])
+    assert.equal(policy.createPolicy({ selection, pcdnHost: B }).route(raw).url, raw, 'the policy leaves ordinary addresses to the router');
   for (const config of [{ enabled: false }, { mode: 'off' }]) assert.equal(policy.createPolicy(config).route(peer).url, peer);
 });
 
@@ -94,14 +91,14 @@ test('delivery rendering preserves signed resource spelling and encodes the rela
   assert.equal(policy.addressForHost('https://old.test/video.m4s?', B + ':443'), 'https://' + B + '/video.m4s?');
   assert.throws(() => policy.addressForHost(source, 'other.test/path'));
   const raw = 'https://node.mcdn.bilivideo.cn/v1/resource/a.m4s?sig=a%2Bb%20c';
-  const resolved = policy.createPolicy({ mode: 'force', mcdnStrategy: 'proxy-all' }).route(raw).url;
+  const resolved = policy.createPolicy({ mcdnStrategy: 'proxy-all' }).route(raw).url;
   assert.equal(new URL(resolved).searchParams.get('url'), raw);
   assert.equal(policy.createPolicy({}).route(resolved).url, resolved);
 });
 
 test('overlapping address facts admit independent intents with an authoritative source preference', () => {
   const raw = media('node.szbdyd.com') + '&os=mcdn&xy_usource=' + C;
-  const configured = policy.createPolicy({ selection: 'fixed', mode: 'force', pcdnHost: B });
+  const configured = policy.createPolicy({ selection: 'fixed', pcdnHost: B });
   assert.equal(configured.describe(raw).shared, true);
   assert.equal(configured.describe(raw).scheduler, true);
   assert.equal(new URL(configured.route(raw).url).hostname, C);
@@ -237,7 +234,7 @@ test('reused XHR objects cannot leak the previous transformed body', () => {
 
 test('synchronous XHR reuse retains the completed body evidence before native fields reset', () => {
   for (const event of ['readystatechange', 'load']) {
-    const h = load({ config: { selection: 'fixed' } });
+    const h = load();
     const xhr = new h.scope.XMLHttpRequest();
     xhr.addEventListener(event, () => { if (xhr.readyState === 4) { xhr.open('GET', media(B)); xhr.send(); } });
     xhr.open('GET', peer); xhr.send(); xhr.status = 200; xhr.responseURL = media(A);

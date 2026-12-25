@@ -94,26 +94,22 @@ test('server choices send the documented patch or command', async t => {
     { action: 'config', patch: { enabled: false } },
     { action: 'config', patch: { enabled: true, selection: 'auto', mode: 'bad-only' } },
     { action: 'applyRoute', patch: { host: hw } }]);
-  // "When to replace" belongs to a fixed server only.
-  await page.getByRole('radio', { name: '始终' }).check();
-  assert.deepEqual((await waitSent(page, 4, 'config', 'applyRoute')).at(-1).patch, { mode: 'force' });
   await page.locator(`label.ropt[data-choice="auto"]`).click();
-  await page.locator('.line.when').waitFor({ state: 'hidden' });
   // A server the user adds is validated, then joins the saved list without changing the choice.
   const bcache = 'cn-jxnc-cmcc-bcache-06.bilivideo.com', box = page.getByRole('textbox', { name: '自定义线路' });
   await box.fill('upos-sz-mirrorali.bilivideo.com:8082');
   await page.getByRole('button', { name: '添加' }).click();
   await page.locator('#custom-error').waitFor();
-  assert.equal((await sent(page, 'config', 'applyRoute')).length, 5);
+  assert.equal((await waitSent(page, 4, 'config', 'applyRoute')).length, 4);
   await box.fill('CN-JXNC-CMCC-BCACHE-06.bilivideo.com');
   await page.getByRole('button', { name: '添加' }).click();
-  const added = (await waitSent(page, 6, 'config', 'applyRoute')).at(-1);
+  const added = (await waitSent(page, 5, 'config', 'applyRoute')).at(-1);
   assert.deepEqual({ action: added.action, patch: added.patch }, { action: 'config', patch: { customHosts: [bcache] } });
   // It is chosen like any server; removing the fixed server returns to Automatic.
   await page.locator(`label.ropt[data-choice="${bcache}"]`).click();
   assert.deepEqual((await waitSent(page, 2, 'applyRoute')).at(-1).patch, { host: bcache });
   await page.getByRole('button', { name: '删除cn-jxnc-cmcc-bcache-06' }).click();
-  assert.deepEqual((await waitSent(page, 8, 'config', 'applyRoute')).at(-1).patch, { customHosts: [], selection: 'auto', pcdnHost: cos });
+  assert.deepEqual((await waitSent(page, 7, 'config', 'applyRoute')).at(-1).patch, { customHosts: [], selection: 'auto', pcdnHost: cos });
   await page.locator(`label.ropt[data-choice="${bcache}"]`).waitFor({ state: 'detached' });
   assert.equal((await sent(page, 'applyRoute')).length, 2, 'removing does not choose the row');
   // The Overview quick select uses the same commands.
