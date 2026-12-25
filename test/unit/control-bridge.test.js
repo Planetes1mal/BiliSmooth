@@ -11,7 +11,7 @@ function bridge() {
     addEventListener: (type, fn) => callbacks.push(fn), postMessage: message => responses.push(message), setTimeout: fn => timers.push(fn) };
   installControlBridge({ scope, runtime });
   return { responses, timers, calls,
-    pending() { persisted = new Promise((resolve, fail) => { settle = resolve; reject = fail; }); },
+    pending() { persisted = new Promise((resolve, fail) => { settle = resolve; reject = fail; }); persisted.catch(() => {}); },
     saved() { settle(); }, failed() { reject(Error('disk full')); },
     send(action, patch, badOrigin = false) {
       return callbacks[0]({ source: scope, origin: badOrigin ? 'https://evil.example' : scope.location.origin, data: { __biliSmooth: 'request', id: 'request', action, patch } });
@@ -33,7 +33,7 @@ test('successful refresh acknowledges saved settings before navigation', async (
 });
 test('diagnostics are independent of save failures and origins are checked', async () => {
   const b = bridge(); await b.send('diagnostics', undefined, true); assert.equal(b.responses.length, 0);
-  await b.send('diagnostics'); assert.deepEqual(b.responses[0].result.events, ['retained']);
+  b.pending(); b.failed(); await b.send('diagnostics'); assert.deepEqual(b.responses[0].result.events, ['retained']);
 });
 test('unknown commands are refused by name', async () => {
   const b = bridge(); await b.send('format-disk'); assert.equal(b.responses[0].ok, false); assert.equal(b.responses[0].error, 'unknown-command');

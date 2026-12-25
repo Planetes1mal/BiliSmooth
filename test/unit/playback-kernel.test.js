@@ -192,7 +192,7 @@ test('measured races preserve issued signatures, bound Range bytes and route on 
       await h.advance(20); healthy.progress(131072); healthy.complete(131072);
     }
     const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', issued); xhr.setRequestHeader('Range', range); xhr.send();
-    let timeouts = 0; xhr.addEventListener('timeout', () => timeouts++);
+    let aborts = 0; xhr.addEventListener('abort', () => aborts++);
     await h.advance(duration); if (loaded) xhr.progress(loaded); if (finished) xhr.complete(loaded);
     assert.equal(h.kernel.testRoutes(), true, name); assert.equal(pending.length, 2, name);
     const [start, end] = range.slice(6).split('-').map(Number), offset = finished ? end + 1 : start + loaded;
@@ -209,7 +209,7 @@ test('measured races preserve issued signatures, bound Range bytes and route on 
     const early = h.kernel.getState().session;
     assert.equal(early.racing, true, name);
     assert.equal(h.kernel.rewriteUrl(issued), firstStatus === 206 && switched ? alternate : issued, name);
-    assert.equal(h.kernel.getConfig().pcdnHost, A, name); assert.equal(timeouts, 0, name);
+    assert.equal(h.kernel.getConfig().pcdnHost, A, name); assert.equal(aborts, 0, name);
     assert.equal(xhr.url, issued, 'the race does not end or replace the native request in flight');
     if (runner) { await h.advance(100); pending[1].resolve(response(206)); await h.flush(); }
     else await h.advance(3800);
