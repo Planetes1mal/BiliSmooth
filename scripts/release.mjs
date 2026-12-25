@@ -143,10 +143,9 @@ async function publish(spec, options) {
   const worktree = await mkdtemp(path.join(TMP, 'release-'));
   await git(['worktree', 'add', '--detach', worktree, head]);
   console.log(JSON.stringify({ stage: 'build-committed-source', head, worktree }));
-  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   // Windows .cmd launch needs cmd.exe; arguments here are fixed project commands.
   const npmRun = args => process.platform === 'win32'
-    ? run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `npm ${args.join(' ')}`], worktree) : run(npm, args, worktree);
+    ? run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `npm ${args.join(' ')}`], worktree) : run('npm', args, worktree);
   try {
     await checkRelease({ root: worktree, tag: spec.tag });
     await npmRun(['ci', '--ignore-scripts']); await npmRun(['test']); await npmRun(['run', 'test:workflow']);
