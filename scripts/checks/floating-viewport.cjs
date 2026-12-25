@@ -40,8 +40,8 @@ async function fixture(page, spec, code) {
     const callbacks = new Set(), config = BiliSmoothSettings.normalize();
     const state = { config, media: { present: true, playback: 'playing', frameHealth: { state: 'healthy', ageMs: 25 } },
       status: 'smooth', observedAt: Date.now(), mediaGeneration: 1, bufferWallSeconds: 14.2,
-      lastMbps: 16, lastTransferAt: Date.now(), actualHost: config.pcdnHost, settingsSave: { status: 'saved' } };
-    window.viewportFixture = { state, notify() { state.observedAt = state.lastTransferAt = Date.now(); callbacks.forEach(fn => fn()); } };
+      lastMbps: 16, speedObservedAt: Date.now(), actualHost: config.pcdnHost, settingsSave: { status: 'saved' } };
+    window.viewportFixture = { state, notify() { state.observedAt = state.speedObservedAt = Date.now(); callbacks.forEach(fn => fn()); } };
     window.BiliSmoothRuntime = { getConfig: () => structuredClone(config), getState: () => structuredClone(state),
       getViewState: () => structuredClone(state), subscribe(fn) { callbacks.add(fn); return () => callbacks.delete(fn); },
       setConfig(patch) { Object.assign(config, patch); viewportFixture.notify(); }, async flushSettings() {},

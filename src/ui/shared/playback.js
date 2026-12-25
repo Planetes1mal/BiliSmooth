@@ -1,5 +1,5 @@
 // What the UIs say about playback and the server choice, derived from the contract view.
-const finite = value => typeof value === 'number' && Number.isFinite(value);
+import { finite } from './format.js';
 
 // One of: disconnected, waiting, smooth, playing, paused, buffering, frozen, seeking, ended, error, blocked.
 // "smooth" needs recent, visible, healthy frame evidence (docs/architecture.md, Evidence).
@@ -8,14 +8,14 @@ export function projectPlayback(view, connected = true, now = Date.now()) {
   if (view.availability) return 'blocked';
   const media = view.media || {};
   if (!media.present) return 'waiting';
-  if (media.errorCode || media.playback === 'error') return 'error';
-  if (media.ended || media.playback === 'ended') return 'ended';
-  if (media.seeking || media.playback === 'seeking') return 'seeking';
-  if (media.paused || media.playback === 'paused') return 'paused';
+  if (media.errorCode) return 'error';
+  if (media.playback === 'ended') return 'ended';
+  if (media.playback === 'seeking') return 'seeking';
+  if (media.playback === 'paused') return 'paused';
   if (media.playback === 'buffering') return 'buffering';
   if (media.playback === 'frozen' || media.frameHealth?.state === 'frozen') return 'frozen';
   if (media.playback !== 'playing') return 'waiting';
-  const observedAt = view.observedAt || view.sampledAt, health = media.frameHealth || {};
+  const observedAt = view.observedAt, health = media.frameHealth || {};
   const fresh = finite(observedAt) && now >= observedAt - 1000 && now - observedAt <= 3000;
   return health.state === 'healthy' && fresh && !view.hidden && (!finite(health.ageMs) || health.ageMs <= Math.min(3000, health.thresholdMs || 3000)) ? 'smooth' : 'playing';
 }
