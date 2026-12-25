@@ -116,6 +116,11 @@ function objects(input, depthLimit) {
 export function createPolicy(value) {
   const config = settings.normalize(value), route = createPlanner(config), active = config.enabled && config.mode !== 'off';
   function describe(raw) { return describeAddress(readAddress(raw), config); }
+  const mediaAddress = value => typeof value === 'string' && value.includes('/') && mediaText.test(value) && describe(value).media;
+  function carriesMedia(input) {
+    return objects(input, config.maxDepth).some(node => Object.values(node).some(mediaAddress)
+      || Array.isArray(node.url_info) && node.url_info.some(entry => typeof entry?.host === 'string'));
+  }
   function prepare(input) {
     if (!input || typeof input !== 'object') return { value: input, changed: false, rewrites: [] };
     const rewrites = [], edits = [];
@@ -142,7 +147,7 @@ export function createPolicy(value) {
     for (const [node, key, value] of edits) copies.get(node)[key] = typeof value === 'string' ? value : value.map(entry => copies.get(entry));
     return { value: copies.get(input), changed: true, rewrites };
   }
-  return Object.freeze({ route, prepare, describe });
+  return Object.freeze({ route, prepare, describe, carriesMedia });
 }
 const routingPolicy = Object.freeze({ createPolicy, addressForHost });
 export default routingPolicy;
