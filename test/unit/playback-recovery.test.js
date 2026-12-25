@@ -128,6 +128,32 @@ test('a stuck audio Range is compared and retried once on the winner without mov
   }
 });
 
+test('a retry the player sends inside its timeout callback confirms the synthetic timeout', async () => {
+  const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+  let retry; h.request(media(), 'bytes=0-1048575', () => { retry = h.request(); });
+  h.advance(1000, { move: false }); await h.flush(); await h.deliver(h.pending[0]);
+  assert.ok(retry, 'the timeout callback ran and retried synchronously');
+  const before = h.kernel.getState().session.syntheticTimeouts;
+  h.advance(3500, { move: false }); await h.flush();
+  const { enabled, pending } = h.kernel.getState().session.syntheticTimeouts;
+  assert.deepEqual([before.pending, enabled, pending], [false, true, false]); h.close();
+});
+
+test('a request rerouted at send keeps the headers set before it, including Range', () => {
+  const h = harness({ config: { mode: 'force', selection: 'fixed', pcdnHost: B } });
+  const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', media());
+  xhr.setRequestHeader('Range', 'bytes=0-1048575'); xhr.setRequestHeader('X-Player', 'kept'); xhr.send();
+  assert.equal(new URL(xhr.url).hostname, B, 'the request was reopened on the fixed host');
+  assert.deepEqual(xhr.headers, { Range: 'bytes=0-1048575', 'X-Player': 'kept' }); h.close();
+});
+
+test('the first request of a replaced player still starts a race when it gets stuck', async () => {
+  const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+  h.replacePlayer(sharedEmitter({ ...h.video, isConnected: true }, { event: true, targetOnly: false }));
+  h.request(); h.advance(2000, { move: false }); await h.flush();
+  assert.equal(h.pending.length, 2); h.close();
+});
+
 test('startup automatic comparison respects user pause, visibility and configuration boundaries', async () => {
   for (const [name, config, mutate] of [
     ['explicit user pause', {}, h => h.video.emit('pause')],
