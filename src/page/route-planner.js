@@ -1,7 +1,7 @@
 // Request routing for the current video: the policy's plan, overridden by measured decisions
 // (a fragment retry host or the video's active host) in automatic mode. Also prepares payloads.
 // A video's first video request may set its active host from regional history (startOnBest).
-export function createRouter({ config, policy, delivery, ledger, history, state, log, emit, plainCopy, hostOf, onPayload }) {
+export function createRouter({ config, policy, delivery, ledger, history, state, log, emit, hostOf, onPayload }) {
   const preparedPayloads = new WeakSet();
   function record(changes, source) {
     if (!changes.length) return;
@@ -12,10 +12,9 @@ export function createRouter({ config, policy, delivery, ledger, history, state,
     if (!value || typeof value !== 'object') return { value, changed: false };
     if (!preparedPayloads.has(value)) delivery.collect(value);
     onPayload();
-    let original; try { original = plainCopy(value); } catch { original = null; }
     const prepared = policy().prepare(value);
     preparedPayloads.add(prepared.value);
-    record(prepared.rewrites, source); emit({ type: 'payload', source, original, prepared: prepared.value });
+    record(prepared.rewrites, source); emit({ type: 'payload', source, original: value, prepared: prepared.value });
     return prepared;
   }
   const measurable = facts => facts.media && (facts.distribution || facts.international) && !facts.shared && !facts.live && !facts.scheduler && !facts.relaySource;

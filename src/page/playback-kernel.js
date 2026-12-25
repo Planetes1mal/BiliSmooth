@@ -57,7 +57,7 @@ export function createKernel(options = {}) {
   race = createRaceCoordinator({ root, document, now, wallNow, nativeFetch, config: () => config, active, delivery, ledger, history,
     saveHistory: store.save, log, interceptor: () => interceptor, watchedVideo: () => monitor.watched() });
   monitor = createDeliveryMonitor({ root, document, now, wallNow, config: () => config, active, delivery, ledger, race, playbackEvidence, getPlayer: options.getPlayer, log });
-  const router = createRouter({ config: () => config, policy: () => policy, delivery, ledger, history, state, log, emit, plainCopy, hostOf, onPayload: () => race.stopIfOtherVideo() });
+  const router = createRouter({ config: () => config, policy: () => policy, delivery, ledger, history, state, log, emit, hostOf, onPayload: () => race.stopIfOtherVideo() });
   const views = createSnapshots({ document, wallNow, nativeFetch, config: () => config, active, delivery, ledger, race, interceptor: () => interceptor, plainCopy, syntheticHistory, state });
 
   function beginRequest(info) {
