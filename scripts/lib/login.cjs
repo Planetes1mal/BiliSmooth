@@ -1,6 +1,6 @@
 'use strict';
 // Signed-in checks reuse the dedicated test browser's Bilibili login. Cookies are read
-// live from that profile and handed to isolated fresh profiles; nothing is written to disk.
+// live from that profile and handed to isolated fresh profiles, which the checks delete after each run.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

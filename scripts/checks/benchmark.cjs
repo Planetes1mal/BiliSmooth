@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
 const { requireLoginCookies, checkLogin } = require('../lib/login.cjs');
+const { ownSignals, guardProfile } = require('../lib/signed-in-profile.cjs');
 const local = require('../lib/local.cjs');
 const { assertBuildMatches, redactReportUrls } = require('../lib/evidence.cjs');
 const { observe, snapshot, summarize } = require('../lib/playback-observer.cjs');
@@ -332,7 +333,7 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
         : 'account/site default; no selection, pause or seek',
       phases: spec.phases, observationSecondsAfterFirstFrame: opts.seconds,
       history: 'Startup uses a fresh profile. Immediate reload keeps that same profile, media cache and measured-routing history.' } };
-  let context, page, phase, cdp, interval, closing, finalizeNetwork = () => {}, riskCheckRunning = false;
+  let removeProfile, context, page, phase, cdp, interval, closing, finalizeNetwork = () => {}, riskCheckRunning = false;
   const stop = reason => {
     ledger.stop ||= { reason, at: new Date().toISOString(), runId: run.id };
     run.status = 'stopped'; run.stop = ledger.stop;
@@ -343,10 +344,9 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
     if (phase && phase.phase === phaseName && !phase.finishedAt) phase.networkBytes += count;
     if (ledger.networkBytes >= ledger.maxBytes) stop('data-budget-exhausted');
   };
-  const onSignal = () => stop('operator-interrupt');
-  process.once('SIGINT', onSignal); process.once('SIGTERM', onSignal);
   try {
     const profile = await fs.mkdtemp(path.join(local.tmp, 'benchmark-profile-'));
+    removeProfile = guardProfile(profile, () => stop('operator-interrupt'));
     run.profile = path.relative(root, profile).replaceAll('\\', '/');
     // A covered macOS window otherwise becomes hidden and voids samples. These flags change visibility
     // and timer handling only, not networking or decoding.
@@ -356,7 +356,8 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
     if (spec.arm === 'native') args.push('--disable-extensions');
     else args.push(`--disable-extensions-except=${extensions[spec.arm]}`, `--load-extension=${extensions[spec.arm]}`);
     context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: false,
-      viewport: null, args });
+      viewport: null, args, ...ownSignals });
+    if (ledger.stop) return run;
     await context.addCookies(auth.cookies); await context.addInitScript(observe);
     if (qualityPreference[spec.video.quality]) await context.addCookies([{ name: 'CURRENT_QUALITY', value: qualityPreference[spec.video.quality],
       domain: '.bilibili.com', path: '/' }]);
@@ -487,10 +488,10 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
     if (!ledger.stop) { run.status = 'failed-harness'; ledger.stop = { reason: 'run-failed', runId: run.id, at: new Date().toISOString() }; }
   } finally {
     clearInterval(interval); if (context) await (closing || context.close()); finalizeNetwork();
+    if (removeProfile) run.profileRemoved = await removeProfile();
     for (const entry of run.phases) if (!entry.finishedAt) entry.requests = structuredClone(run.requests.filter(row => row.phase === entry.phase));
     delete run.requests; delete run.dashRepresentations; delete run.currentPhase;
     run.finishedAt = new Date().toISOString(); await persist(run);
-    process.removeListener('SIGINT', onSignal); process.removeListener('SIGTERM', onSignal);
   }
   return run;
 }

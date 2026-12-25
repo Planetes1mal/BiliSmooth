@@ -6,6 +6,7 @@ const { chromium } = require('playwright');
 const { createEvidenceOutput, assertBuildMatches, redactReportUrls } = require('../lib/evidence.cjs');
 const { observe, snapshot, summarize } = require('../lib/playback-observer.cjs');
 const { requireLoginCookies, checkLogin } = require('../lib/login.cjs');
+const { ownSignals, guardProfile } = require('../lib/signed-in-profile.cjs');
 const local = require('../lib/local.cjs');
 const settings = require('../../src/core/settings.js');
 const root = path.resolve(__dirname, '../..');
@@ -137,10 +138,15 @@ async function observeVariant(directory, extension, variant, authState) {
   const run = { ...variant, startedAt: new Date().toISOString() }; report.runs.push(run);
   const args = ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--disable-background-networking',
     `--disable-extensions-except=${extension}`, `--load-extension=${extension}`];
-  let context, currentPhase;
+  const profile = path.join(directory, variant.name);
+  let context, currentPhase, closing;
+  const removeProfile = authState && guardProfile(profile, signal => {
+    run.interrupted ||= signal; closing ||= context?.close().catch(() => {});
+  });
   try {
-    context = await chromium.launchPersistentContext(path.join(directory, variant.name), { channel: 'chromium', headless: !headed,
-      viewport: { width: 1440, height: 1000 }, args });
+    context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: !headed,
+      viewport: { width: 1440, height: 1000 }, args, ...(authState && ownSignals) });
+    if (run.interrupted) throw Error('Interrupted during browser launch');
     if (authState) await context.addCookies(authState.cookies);
     report.browserVersion = context.browser()?.version();
     let worker;
@@ -305,9 +311,10 @@ async function observeVariant(directory, extension, variant, authState) {
     }
   } catch (error) { run.fatal = error.stack || String(error); }
   finally {
-    if (context) await context.close();
+    if (context) await (closing || context.close());
+    if (removeProfile) run.profileRemoved = await removeProfile();
     run.finishedAt = new Date().toISOString();
-    run.status = run.blocker ? 'blocked' : run.candidateError ? 'failed-candidate' : run.fatal ? 'failed-harness'
+    run.status = run.interrupted ? 'failed-harness' : run.blocker ? 'blocked' : run.candidateError ? 'failed-candidate' : run.fatal ? 'failed-harness'
       : combinedStatus(report.phases.filter(phase => phase.variant === variant.name).map(phase => phase.status));
     run.network = networkSummary(report.requests.filter(request => request.variant === variant.name));
   }
@@ -329,12 +336,15 @@ async function observeVariant(directory, extension, variant, authState) {
     for (const [file,sha] of Object.entries(report.runtimeFileSha256)) if (report.build.outputSha256[file] !== sha) throw Error('Candidate differs from build');
     const variants = compare ? [{ name: 'disabled-control', enabled: false }, { name: 'enabled-candidate', enabled: true }]
       : [{ name: 'enabled-candidate', enabled: true }];
-    for (const variant of variants) await observeVariant(directory, extension, variant, authState);
+    for (const variant of variants) {
+      await observeVariant(directory, extension, variant, authState);
+      if (report.runs.at(-1).interrupted) break;
+    }
   } catch (error) { report.fatal = error.stack || String(error); }
   report.finishedAt = new Date().toISOString();
   report.environment.authenticated = authenticatedRun && report.runs.length > 0 && report.runs.every(run => run.authentication?.verified === true);
   report.status = report.fatal ? 'failed-harness' : combinedStatus(report.runs.map(run => run.status));
-  report.exitCode = report.status === 'observed' ? 0 : report.status.startsWith('failed-') ? 1 : 2;
+  report.exitCode = report.runs.some(run => run.profileRemoved === false) ? 1 : report.status === 'observed' ? 0 : report.status.startsWith('failed-') ? 1 : 2;
   if (compare) report.comparison.results = report.phases.map(phase => ({ variant: phase.variant, phase: phase.name,
     status: phase.status, summary: phase.summary, qualities: [...new Set(phase.samples.map(sample => sample.quality).filter(Boolean))] }));
   const output = path.join(evidence, `playback-${expectedVersion}.json`);
