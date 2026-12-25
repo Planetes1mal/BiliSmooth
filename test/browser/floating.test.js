@@ -341,6 +341,27 @@ test('a click on the control during the snap still ends at the edge', async () =
   await context.close();
 });
 
+test('turning the control off during a drag leaves it collapsed and working when it mounts again', async () => {
+  const { page, context, host, errors } = await fixture();
+  await host.waitFor({ state: 'visible' });
+  const show = value => mutate(page, `fixture.state.config = BiliSmoothSettings.normalize({ ...fixture.state.config, showFloating: ${value} }); fixture.notify();`);
+  await page.evaluate(() => BiliSmoothFloating.open()); await page.waitForTimeout(500);
+  await dragTo(page, host, 500, 200);
+  await show(false);
+  assert.equal(await host.count(), 0);
+  await page.mouse.up(); await page.mouse.move(1400, 930);
+  await show(true);
+  await host.waitFor({ state: 'visible' });
+  const surfaces = () => page.evaluate(() => { const { dataset, shadowRoot } = document.querySelector('#bilismooth-floating'); return [dataset.phase, dataset.dragging, ...['entry', 'preview', 'panel'].filter(id => !shadowRoot.getElementById(id).hidden)]; });
+  assert.deepEqual(await surfaces(), ['edge', 'false', 'entry']);
+  await host.locator('#entry').focus(); await page.waitForTimeout(60);
+  assert.equal(await phase(page), 'preview', 'keyboard focus opens the preview');
+  await page.evaluate(() => document.querySelector('#outside').focus()); await page.waitForTimeout(400);
+  assert.equal(await phase(page), 'edge', 'the preview retracts once focus leaves');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('theme, accent, language and reduced motion follow the settings; a new video collapses the panel', async () => {
   const { page, context, host } = await fixture({ reducedMotion: 'reduce', colorScheme: 'dark', state: { config: { lang: 'en', accent: 'teal' } } });
   await host.waitFor({ state: 'visible' });

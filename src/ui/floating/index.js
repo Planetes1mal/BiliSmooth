@@ -676,9 +676,10 @@ function boot(scope) {
     const next = routeKey();
     if (!next) {
       if (mounted) {
+        if (drag) finishDrag(null, true);
         setPhase('edge', { animate: false, relayout: false });
         conceal('unsupported-page');
-        mounted = false;
+        mounted = false; pointerInside = false; previewDismissed = false;
         unsubscribe?.(); unsubscribe = null;
         host.remove();
         protection.disconnect();
