@@ -35,7 +35,8 @@ export const strings = Object.freeze({
 
   // Speed tests
   test: ['测速', 'Test speed'], testing: ['正在测速…', 'Testing…'], cooldown: ['{n} 秒后可再测', 'Test again in {n} s'],
-  testUnavailable: ['暂时没有可测的片段', 'Nothing to test right now'], testAutoOnly: ['选择“自动选择”后可以测速', 'Choose Automatic to test speed'],
+  testUnavailable: ['暂时没有可测的片段', 'No segment to test right now'], testHidden: ['切回视频页后可以测速', 'Bring the video tab to the front to test'],
+  testSwitchLimit: ['整个视频换线已满 4 次，不能再测速', 'All 4 whole-video switches used; no more tests'], testAutoOnly: ['选择“自动选择”后可以测速', 'Choose Automatic to test speed'],
   resultFastest: ['测速完成，{host}最快', 'Test finished. {host} is fastest'], resultSwitched: ['测速完成，已换到{host}', 'Test finished. Switched to {host}'],
   resultKept: ['测速完成，保留{host}', 'Test finished. Kept {host}'], clearData: ['清除测速数据', 'Clear speed data'], cleared: ['已清除测速数据', 'Speed data cleared'],
   history: ['测速和换线', 'Tests and switches'], historyTest: ['测速', 'Test'], historySwitch: ['换线', 'Switch'], historyEmpty: ['这个视频还没有测速或换线', 'No tests or switches for this video yet'],
@@ -65,7 +66,7 @@ export const strings = Object.freeze({
   noTab: ['没有打开的 B站视频', 'No Bilibili video is open'], noTabDetail: ['在 B站打开一个视频，这里会自动连上。', 'Open a video on Bilibili and this page connects by itself.'],
   waitVideo: ['已连接，等待视频开始', 'Connected; waiting for the video to start'],
   noResponse: ['视频页没有响应', 'The video tab is not responding'], noResponseDetail: ['它可能正在刷新。稍后重试，或者刷新视频页。', 'It may be reloading. Try again, or reload the video.'],
-  stale: ['需要刷新视频页', 'Reload the video tab'], staleDetail: ['扩展已经更新，刷新后才能连接。', 'BiliSmooth was updated. Reload the tab to connect.'],
+  stale: ['需要刷新视频页', 'Reload the video tab'], staleDetail: ['安装或更新扩展后，刷新视频页才能连接。', 'After BiliSmooth is installed or updated, reload the tab to connect.'],
   readFailed: ['读取设置失败', 'Could not read settings'], readFailedDetail: ['这里显示的可能不是最新设置。', 'What you see here may be out of date.'], reconnect: ['重新连接', 'Reconnect'],
   loadFailed: ['仪表盘没有加载完整，请刷新这个页面。', 'The dashboard did not load fully. Refresh this page.'],
 

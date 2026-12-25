@@ -34,7 +34,7 @@ function installStub({ version, hosts, scenario, config }) {
       media: { present: true, playback: 'playing', width: 1920, height: 1080, fps: 30, currentTime: 93, duration: 480, frameHealth: { state: 'healthy', ageMs: 16, thresholdMs: 3000 } },
       rate: 1, buffer: 38.4, bufferWallSeconds: 38.4, actualHost: cos, requestedHost: cos, targetHost: cos,
       lastMbps: speedSamples.at(-1).mbps, speedObservedAt: now, lastTransferAt: now,
-      delivery: { status: 'current-fastest', nativeHost: hw, activeHost: cos, nextTestAt: 0, canTest: true, comparedHosts: 3 },
+      delivery: { status: 'current-fastest', nativeHost: hw, activeHost: cos, nextTestAt: 0, switchLimitReached: false, canTest: true, comparedHosts: 3 },
       allowedHosts: hosts, startup: { phase: 'stable', playinfoToFirstFrameMs: 1420, firstFrameEvidence: 'rvfc' },
       counters: { stalls: 2, frameStalls: 1, recoveries: 1, switches: 1, totalStallMs: 8700 }, recoveryAttempts: 2,
       session: { cid: 1, requiredBps: 12e6, switchCount: 1,

@@ -105,7 +105,7 @@ export function createServers(section, app) {
       result.innerHTML = outcome && outcome.key !== 'testing' ? icon('check') : '';
       result.append(resultKey);
     }
-    testButton.disabled = !connected || app.busy('retry') || !!blocker;
+    testButton.disabled = !connected || app.busy('retry') || !!blocker; testButton.title = blocker || '';
 
     // Measured servers first (fastest on top), then measured without a trusted speed, then untested in list order.
     const measured = connected ? serverMeasurements(view.session, view.networkEpoch) : new Map();

@@ -23,7 +23,8 @@ export const SAVING_COMMANDS = Object.freeze(['config', 'applyRoute', 'clearData
 //   lastMbps, speedObservedAt, lastTransferAt   download speed over the last complete 3 s window (null = unknown), when it was observed, when video bytes last arrived
 //   mediaGeneration, startupReady          media source counter; whether the authoritative settings have arrived
 //   settingsSave     { status: 'saved' | 'pending' | 'error', error? }
-//   delivery         { status, nativeHost, activeHost, nextTestAt, canTest, comparedHosts } from the kernel
+//   delivery         { status, nativeHost, activeHost, nextTestAt, switchLimitReached, canTest, comparedHosts } from the kernel;
+//                    switchLimitReached: this video used all its whole-video switches, so no further test can run
 //   needReload, reloadReasons              whether a settings change needs a page reload, and why
 //   allowedHosts     the fixed-route host list: the built-in servers, then the user's own (config.customHosts)
 // Full state (the dashboard polls it every 1.2 s) adds: startup, startupHistory, session (per-video delivery record),
