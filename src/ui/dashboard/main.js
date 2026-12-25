@@ -4,6 +4,7 @@ import settings from '../../core/settings.js';
 import { translator } from '../shared/strings.js';
 import * as format from '../shared/format.js';
 import { icon, mark } from '../shared/icons.js';
+import { choicePatch } from '../shared/playback.js';
 import { $, $$, h, text, show, figure } from './dom.js';
 import { createConnection } from './connection.js';
 import { createChart, series } from './chart.js';
@@ -24,8 +25,8 @@ const conn = createConnection({ buildVersion, onChange: queueRender, onSelect: (
 
 // What pages read. `config` already includes edits that are still saving.
 const app = {
-  get t() { return t; }, get lang() { return lang; }, get page() { return page; },
-  get connected() { return conn.connected(); }, get view() { return conn.state.snapshot; }, get status() { return conn.state.status; },
+  get t() { return t; }, get lang() { return lang; },
+  get connected() { return conn.connected(); }, get view() { return conn.state.snapshot; },
   get config() { let config = conn.state.config; for (const patch of pending.values()) config = { ...config, ...patch }; return config; },
   get motion() { return conn.state.motion; },
   busy: key => busy.has(key),
@@ -33,23 +34,17 @@ const app = {
   name: host => format.serverName(host, lang),
   // Every server the user can pin: the built-in list, the user's own servers as edited here (a save may still be
   // pending), and a fixed host from before the list existed, as in the floating menu.
-  hosts() {
-    const config = app.config, own = app.own();
-    const list = [...(conn.state.snapshot?.allowedHosts || settings.fixedHosts).filter(host => settings.fixedHosts.includes(host)), ...own];
-    if (settings.isCdnHost(config.pcdnHost) && !list.includes(config.pcdnHost)) list.push(config.pcdnHost);
-    return list;
-  },
-  own: () => Array.isArray(app.config.customHosts) ? app.config.customHosts : [],
+  hosts: () => [...new Set([...settings.fixedHosts, ...app.own(), app.config.pcdnHost])],
+  own: () => app.config.customHosts,
   save, choose, act, go, toast, confirm, test, addHost, removeHost, render: queueRender,
   setMotion: async value => { try { await conn.setMotion(value); toast(t('saved'), 'ok'); } catch { toast(t('saveFailed'), 'bad'); } queueRender(); },
   exportDiagnostics, clearLog
 };
 
 // ---------- saving ----------
-const routePatch = host => ({ enabled: true, selection: 'fixed', pcdnHost: host, mode: app.config.mode === 'off' ? 'bad-only' : app.config.mode });
 function save(patch, { action = 'config', done = 'saved' } = {}) {
   const id = ++serial;
-  pending.set(id, action === 'applyRoute' ? routePatch(patch.host) : settings.patch(patch));
+  pending.set(id, action === 'applyRoute' ? choicePatch(patch.host, app.config) : settings.patch(patch));
   failedEdit = null; queueRender();
   const run = queue.then(async () => {
     try { await conn.command(action, patch); toast(t(done), 'ok'); return true; }
@@ -61,8 +56,7 @@ function save(patch, { action = 'config', done = 'saved' } = {}) {
 }
 // Automatic, Bilibili default or a fixed host (docs: server choice semantics).
 function choose(choice) {
-  if (choice === 'auto') return save({ enabled: true, selection: 'auto', mode: app.config.mode === 'off' ? 'bad-only' : app.config.mode });
-  if (choice === 'default') return save({ enabled: false });
+  if (choice === 'auto' || choice === 'default') return save(choicePatch(choice, app.config));
   if (settings.isCdnHost(choice)) return save({ host: choice }, { action: 'applyRoute' });
 }
 // A user's server joins the saved list and automatic racing; the current choice stays. 'full' when the list is full.
@@ -136,7 +130,6 @@ function toast(message, tone = '') {
   if (tone === 'ok') node.insertAdjacentHTML('afterbegin', icon('check'));
   if (tone === 'bad') node.insertAdjacentHTML('afterbegin', icon('alert'));
   node.append(h('span', message));
-  node.dataset.tone = tone;
   node.hidden = false;
   requestAnimationFrame(() => node.classList.add('in'));
   toastTimer = setTimeout(() => { node.classList.remove('in'); toastTimer = setTimeout(() => { node.hidden = true; }, 200); }, tone === 'ok' ? 1600 : 4000);
@@ -167,10 +160,7 @@ function notice() {
   if (s.status === 'no-response') return { tone: 'warn', icon: 'alert', title: 'noResponse', detail: 'noResponseDetail', action: ['retry', false, () => conn.refresh(true)] };
   const reason = view?.availability?.reason;
   // The Overview banner already says why the video cannot play.
-  if (reason && page !== 'overview') {
-    const key = ['region', 'payment'].includes(reason) ? reason : 'unavailable';
-    return { tone: 'err', icon: 'alert', title: key, detail: key + 'Detail' };
-  }
+  if (reason && page !== 'overview') return { tone: 'err', icon: 'alert', title: reason, detail: reason + 'Detail' };
   if (view?.needReload && view.startupReady !== false && view.settingsSave?.status !== 'pending' && !pending.size)
     return { tone: 'warn', icon: 'refresh', title: 'applyReload', action: ['reload', true, reloadWithSettings, 'reload'] };
   if (view && !view.media?.present && !reason) return { icon: 'info', title: 'waitVideo' };
@@ -199,7 +189,7 @@ function renderNotice() {
 
 function applyAppearance(config) {
   root.dataset.theme = config.theme === 'dark' || config.theme === 'light' ? config.theme : darkScheme.matches ? 'dark' : 'light';
-  root.dataset.accent = settings.accents.includes(config.accent) ? config.accent : 'blue';
+  root.dataset.accent = config.accent;
   root.dataset.motion = conn.state.motion && !reduced.matches ? 'on' : 'off';
   const next = config.lang === 'en' ? 'en' : 'zh';
   if (next !== lang) { lang = next; t = translator(lang); root.lang = lang === 'en' ? 'en' : 'zh-CN'; translate(); }
@@ -208,9 +198,8 @@ function translate() {
   for (const node of $$('[data-t]')) text(node, t(node.dataset.t));
   for (const node of $$('[data-t-label]')) node.setAttribute('aria-label', t(node.dataset.tLabel));
   for (const node of $$('[data-t-placeholder]')) node.setAttribute('placeholder', t(node.dataset.tPlaceholder));
-  text($('#version'), t('version', { v: buildVersion || globalThis.chrome?.runtime?.getManifest?.().version || '' }));
+  text($('#version'), t('version', { v: buildVersion }));
   $('#notice').dataset.key = '';
-  for (const view of Object.values(pages)) view.translate?.();
 }
 
 const liveChart = createChart($('#live-chart'), { dot: true, motion: () => app.motionOn() });
@@ -255,5 +244,5 @@ go(location.hash.slice(1), false);
 conn.start().then(() => { if (conn.state.loadFailed) toast(t('loadFailed'), 'bad'); });
 
 // Read-only hooks for local checks and store captures (scripts/checks, scripts/store).
-globalThis.BiliSmoothView = Object.freeze({ getSnapshot: () => conn.state.snapshot, getConfig: () => app.config, status: () => conn.state.status });
-globalThis.BiliSmoothLive = Object.freeze({ command: conn.command, refresh: conn.refresh, selectTab: conn.selectTab });
+globalThis.BiliSmoothView = Object.freeze({ getSnapshot: () => conn.state.snapshot, status: () => conn.state.status });
+globalThis.BiliSmoothLive = Object.freeze({ command: conn.command, refresh: conn.refresh });

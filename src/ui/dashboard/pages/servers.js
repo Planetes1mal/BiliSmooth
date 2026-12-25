@@ -9,8 +9,6 @@ import { h, text, show } from '../dom.js';
 import { ceilingFor } from '../chart.js';
 import { T, segmented } from './parts.js';
 
-const finite = value => typeof value === 'number' && Number.isFinite(value);
-
 export function createServers(section, app) {
   const stack = section.querySelector('.stack'), head = section.querySelector('.head');
   const result = h('span.result');
@@ -75,7 +73,7 @@ export function createServers(section, app) {
     if (own) remove.setAttribute('aria-label', t('removeServer', { name: app.name(host) }));
     // The remove button's name stays out of the radio's name.
     if (own) radio.setAttribute('aria-labelledby', node.dataset.id + '-name ' + node.dataset.id + '-host'); else radio.removeAttribute('aria-labelledby');
-    const mb = finite(measured?.goodputBps) ? measured.goodputBps / 8e6 : null, rate = format.megabytes(mb);
+    const mb = format.finite(measured?.goodputBps) ? measured.goodputBps / 8e6 : null, rate = format.megabytes(mb);
     const bar = node.querySelector('.bar');
     bar.classList.toggle('none', mb === null);
     if (mb !== null) bar.firstChild.style.width = Math.min(100, mb / ceiling * 100).toFixed(1) + '%';
@@ -87,7 +85,7 @@ export function createServers(section, app) {
     const label = node.querySelector('.fit');
     text(label, !fit ? '—' : !fit.quality ? t('mayStutter') : name ? t('qualityFit', { q: name }) : '—');
     label.classList.toggle('warn', !!fit?.short);
-    text(node.querySelector('.ttfb'), finite(measured?.ttfbMedianMs) ? t('ms', { n: Math.round(measured.ttfbMedianMs) }) : '—');
+    text(node.querySelector('.ttfb'), format.finite(measured?.ttfbMedianMs) ? t('ms', { n: Math.round(measured.ttfbMedianMs) }) : '—');
     const cell = node.querySelector('.tag'), key = serving ? 'serving|' + app.lang : 'age|' + (format.age(measured?.measuredAt, t) || '—');
     if (cell.dataset.key !== key) {
       cell.dataset.key = key;
@@ -109,7 +107,7 @@ export function createServers(section, app) {
 
     // Measured servers first (fastest on top), then measured without a trusted speed, then untested in list order.
     const measured = connected ? serverMeasurements(view.session, view.networkEpoch) : new Map();
-    const speedOf = host => finite(measured.get(host)?.goodputBps) ? measured.get(host).goodputBps : null;
+    const speedOf = host => format.finite(measured.get(host)?.goodputBps) ? measured.get(host).goodputBps : null;
     const rank = host => speedOf(host) !== null ? 0 : measured.has(host) ? 1 : 2;
     const hosts = app.hosts().map((host, index) => ({ host, index })).sort((a, b) => rank(a.host) - rank(b.host) || (speedOf(b.host) || 0) - (speedOf(a.host) || 0) || a.index - b.index);
     const qualities = connected ? videoQualities(view.session) : [];
@@ -138,7 +136,7 @@ export function createServers(section, app) {
 
     const session = connected ? view.session : null;
     const history = [...(session?.races || []).map(row => ({ kind: 'race', ...row })), ...(session?.switches || []).map(row => ({ kind: 'switch', ...row }))]
-      .filter(row => finite(row.at)).sort((a, b) => b.at - a.at);
+      .filter(row => format.finite(row.at)).sort((a, b) => b.at - a.at);
     const key = JSON.stringify([history, app.lang]);
     if (key === recordsKey) return;
     recordsKey = key;
@@ -151,5 +149,5 @@ export function createServers(section, app) {
       return h('div.rec', h('time', format.clock(row.at)), h('span', h('span.what', t(race ? 'historyTest' : 'historySwitch')), hostsText), h('span.out', out));
     }) : [h('p.empty', t('historyEmpty'))]));
   }
-  return { render, translate() { recordsKey = ''; for (const node of rows.values()) node.querySelector('.tag').dataset.key = ''; } };
+  return { render };
 }

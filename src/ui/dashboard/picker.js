@@ -74,5 +74,5 @@ export function createPicker(container, app, conn) {
     if (src !== coverKey) { coverKey = src; cover.hidden = true; if (src) cover.src = src; else cover.removeAttribute('src'); }
     if (!menu.hidden) fill();
   }
-  return { render, close };
+  return { render };
 }

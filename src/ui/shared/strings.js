@@ -24,7 +24,7 @@ export const strings = Object.freeze({
   // Server choice
   automatic: ['自动选择', 'Automatic'],
   biliDefault: ['B站默认', 'Bilibili default'],
-  fixedGroup: ['固定使用一条线路', 'Always use one server'], use: ['使用', 'Use'],
+  fixedGroup: ['固定使用一条线路', 'Always use one server'],
   customServer: ['自定义线路', 'Custom server'], customPlaceholder: ['输入 upos 或 bcache 节点域名', 'Enter a upos or bcache host'], addCustom: ['添加', 'Add'],
   badHost: ['只能填写 bilivideo 下的 upos 或 bcache 节点域名，不含端口和路径。', 'Use a upos or bcache host under bilivideo, without a port or path.'],
   customFull: ['最多添加 {n} 条自定义线路。', 'You can add up to {n} custom servers.'], removeServer: ['删除{name}', 'Remove {name}'],
@@ -50,7 +50,7 @@ export const strings = Object.freeze({
   panelLabel: ['BiliSmooth 播放面板', 'BiliSmooth playback panel'], moveHint: ['拖动或用方向键移动，Home 复位', 'Drag or use arrow keys to move, Home to reset'],
   openFailed: ['仪表盘没有打开，请重试。', 'The dashboard did not open. Try again.'],
   backgroundUnavailable: ['仪表盘没有打开。请在扩展管理页重新加载 BiliSmooth。', 'The dashboard did not open. Reload BiliSmooth on the extensions page.'],
-  saving: ['正在保存…', 'Saving…'], saved: ['已保存', 'Saved'], saveFailed: ['设置没有保存', 'Settings were not saved'], saveFailedDetail: ['请重试，之前保存的设置没有变化。', 'Try again. Your previous settings are unchanged.'],
+  saved: ['已保存', 'Saved'], saveFailed: ['设置没有保存', 'Settings were not saved'], saveFailedDetail: ['请重试，之前保存的设置没有变化。', 'Try again. Your previous settings are unchanged.'],
   retry: ['重试', 'Retry'], actionFailed: ['操作没有完成，请重试。', 'That did not work. Try again.'],
   readFailedPanel: ['设置还没同步，可以在仪表盘重新连接。', 'Settings have not synced. Reconnect from the dashboard.'],
   applyReload: ['刷新后完全生效', 'Reload to apply fully'], applyReloadDetail: ['刚改的设置要刷新视频页后才完全生效。', 'The change applies fully after the video reloads.'],

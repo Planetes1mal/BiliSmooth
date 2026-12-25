@@ -1,5 +1,5 @@
 // What the UIs say about playback and the server choice, derived from the contract view.
-const finite = value => typeof value === 'number' && Number.isFinite(value);
+import { finite } from './format.js';
 
 // One of: disconnected, waiting, smooth, playing, paused, buffering, frozen, seeking, ended, error, blocked.
 // "smooth" needs recent, visible, healthy frame evidence (docs/architecture.md, Evidence).
@@ -8,14 +8,14 @@ export function projectPlayback(view, connected = true, now = Date.now()) {
   if (view.availability) return 'blocked';
   const media = view.media || {};
   if (!media.present) return 'waiting';
-  if (media.errorCode || media.playback === 'error') return 'error';
-  if (media.ended || media.playback === 'ended') return 'ended';
-  if (media.seeking || media.playback === 'seeking') return 'seeking';
-  if (media.paused || media.playback === 'paused') return 'paused';
+  if (media.errorCode) return 'error';
+  if (media.playback === 'ended') return 'ended';
+  if (media.playback === 'seeking') return 'seeking';
+  if (media.playback === 'paused') return 'paused';
   if (media.playback === 'buffering') return 'buffering';
   if (media.playback === 'frozen' || media.frameHealth?.state === 'frozen') return 'frozen';
   if (media.playback !== 'playing') return 'waiting';
-  const observedAt = view.observedAt || view.sampledAt, health = media.frameHealth || {};
+  const observedAt = view.observedAt, health = media.frameHealth || {};
   const fresh = finite(observedAt) && now >= observedAt - 1000 && now - observedAt <= 3000;
   return health.state === 'healthy' && fresh && !view.hidden && (!finite(health.ageMs) || health.ageMs <= Math.min(3000, health.thresholdMs || 3000)) ? 'smooth' : 'playing';
 }
@@ -28,17 +28,18 @@ export function serverChoice(config) {
   if (!routingActive(config)) return 'default';
   return config.selection === 'fixed' ? config.pcdnHost : 'auto';
 }
-// The settings patch for a choice. A fixed host goes through runtime.applyRoute instead.
+// The settings patch for a choice. With a video tab, a fixed host goes through runtime.applyRoute instead.
 export function choicePatch(choice, config) {
   if (choice === 'default') return { enabled: false };
-  return { enabled: true, selection: 'auto', mode: config?.mode === 'off' ? 'bad-only' : config?.mode || 'bad-only' };
+  const mode = config.mode === 'off' ? 'bad-only' : config.mode;
+  return choice === 'auto' ? { enabled: true, selection: 'auto', mode } : { enabled: true, selection: 'fixed', pcdnHost: choice, mode };
 }
 
 // Headline keys for the state banner, with a detail only where the headline cannot say why (availability).
 // Availability and routing-off outrank playback.
 export function statusKeys(view, state) {
   const reason = view?.availability?.reason;
-  if (reason) return { tone: 'error', title: reason === 'payment' ? 'payment' : reason === 'region' ? 'region' : 'unavailable', detail: (reason === 'payment' ? 'payment' : reason === 'region' ? 'region' : 'unavailable') + 'Detail' };
+  if (reason) return { tone: 'error', title: reason, detail: reason + 'Detail' };
   const tone = { smooth: 'ok', playing: 'ok', buffering: 'warn', frozen: 'error', error: 'error' }[state] || 'idle';
   if (!routingActive(view?.config) && ['smooth', 'playing'].includes(state)) return { tone: 'idle', title: 'defaultOn', detail: null };
   return { tone, title: state === 'disconnected' ? 'waiting' : state, detail: null };

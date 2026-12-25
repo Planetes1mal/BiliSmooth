@@ -13,20 +13,9 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 :host([data-dragging=true]) .surface, :host([data-dragging=true]) .entry { box-shadow: 0 8px 18px rgb(24 25 28 / .18), 0 22px 48px rgb(24 25 28 / .22); }
 
 /* Collapsed entry: a neutral pill, a state dot, one number. */
-.entry { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 12px; border: 0; border-radius: 20px; background: var(--surface); color: var(--ink);
-  box-shadow: var(--float); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: grab; user-select: none; touch-action: none; }
-.entry.round { width: 40px; padding: 0; justify-content: center; position: relative; }
-.entry.round .mk { width: 18px; height: 18px; color: var(--accent-strong); }
-.entry.round .dot { position: absolute; right: 1px; top: 1px; width: 11px; height: 11px; box-shadow: 0 0 0 2px var(--surface); }
-.entry small { font-size: 13px; font-weight: 500; color: var(--muted); }
-.entry .gap { width: 6px; }
+.entry { border: 0; box-shadow: var(--float); cursor: grab; user-select: none; touch-action: none; }
 .entry .ic { width: 16px; height: 16px; color: var(--muted); }
-.entry[data-tone=idle] { color: var(--muted); }
 .entry[data-tone=error] .word { color: var(--error); }
-.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--track); flex: none; }
-[data-tone=ok] .dot { background: var(--ok-dot); }
-[data-tone=warn] .dot { background: var(--warn-dot); }
-[data-tone=error] .dot { background: var(--error-dot); }
 :host([data-dragging=true]) .entry, :host([data-dragging=true]) .grip { cursor: grabbing; }
 
 /* State banner, shared by preview and panel. */
@@ -97,7 +86,6 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .opt[aria-checked=true], .opt[aria-current=true] { background: var(--accent-soft); font-weight: 600; }
 .opt .grow { flex: 1; min-width: 0; }
 .opt small { display: block; font-size: 13px; color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opt .meta { font-size: 13px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .radio { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--track); background: var(--surface); flex: none; }
 .opt[aria-checked=true] .radio { border-color: var(--accent-strong); background: var(--accent-strong); box-shadow: inset 0 0 0 3px var(--surface); }
 .group { padding: 8px 10px 4px; font-size: 13px; color: var(--muted); }

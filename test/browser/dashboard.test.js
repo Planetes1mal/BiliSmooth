@@ -127,9 +127,9 @@ test('unknown values read as — and untested servers stay untested', async t =>
   assert.deepEqual((await page.locator('.kpi strong').allTextContents()).map(value => value.trim()), ['—', '—', '—', '—']);
   assert.equal((await page.locator('#live-speed').textContent()).trim(), '—');
   await page.locator('.nav a[data-page="routes"]').click();
-  assert.deepEqual(await page.locator('.hostrows .speed').allTextContents(), ['未测速', '未测速', '未测速']);
-  assert.deepEqual(await page.locator('.hostrows .ttfb').allTextContents(), ['—', '—', '—']);
-  assert.deepEqual(await page.locator('.hostrows .fit').allTextContents(), ['—', '—', '—']);
+  assert.deepEqual(await page.locator('.hostrows .speed').allTextContents(), Array(9).fill('未测速'));
+  assert.deepEqual(await page.locator('.hostrows .ttfb').allTextContents(), Array(9).fill('—'));
+  assert.deepEqual(await page.locator('.hostrows .fit').allTextContents(), Array(9).fill('—'));
   await page.locator('.nav a[data-page="logs"]').click();
   assert.deepEqual((await page.locator('.stats strong').allTextContents()).map(value => value.trim()), ['—', '—', '—']);
 });
@@ -138,7 +138,7 @@ test('each measured server names the best quality of this video its speed likely
   const video = (id, bandwidth, requested = false) => ({ id, kind: 'video', bandwidth, height: 0, codecId: 12, requested });
   const session = { races: [], switches: [], representations: [video(120, 12e6), video(80, 2e6, true), video(64, 1e6)],
     hosts: [{ host: cos, goodputBps: 18e6 }, { host: ali, goodputBps: 3e6 - 1 }, { host: hw, goodputBps: 1e6 }] };
-  const labels = page => page.locator('.hostrows .fit').evaluateAll(nodes => nodes.map(node => [node.textContent, node.classList.contains('warn')]));
+  const labels = page => page.locator('.hostrows .fit').evaluateAll(nodes => nodes.slice(0, 3).map(node => [node.textContent, node.classList.contains('warn')]));
   // 1.5× headroom over bit rate × rate; amber when the 1080P being played is not covered.
   const normal = await open(t, { hash: 'routes', overrides: { session } });
   assert.deepEqual(await labels(normal), [['预计够 4K', false], ['预计够 720P', true], ['可能卡顿', true]]);
@@ -254,7 +254,9 @@ test('custom hosts, blocked videos and the entry preview read as in the floating
   const blocked = await open(t, { hash: 'routes', overrides: { availability: { reason: 'region' } } });
   assert.equal(await blocked.locator('.radios').evaluate(node => node.inert), true);
   const off = await open(t, { hash: 'settings', settings: { enabled: false } });
-  assert.equal(await off.locator('.etile .dot').first().getAttribute('class'), 'dot idle');
+  assert.equal(await off.locator('.etile .entry').first().getAttribute('data-tone'), 'idle');
+  const waiting = await open(t, { hash: 'settings', overrides: { media: { present: false, playback: 'idle' } } });
+  assert.deepEqual(await waiting.locator('.etile .entry').allTextContents(), ['', '—秒', '—MB/s', '—MB/s—秒']);
 });
 
 test('a reload whose save fails says the video was not reloaded', async t => {

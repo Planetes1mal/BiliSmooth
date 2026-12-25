@@ -1,17 +1,18 @@
 // The 45 s download-speed chart: one slot per second, a monotone cubic line (no overshoot), unknown
 // slots marked by a dashed line that is not data (never drawn as zero), a dot on the latest value and a stepped ceiling.
 // When motion is on, the line slides left one step per new sample; otherwise it only redraws.
+import { finite } from '../shared/format.js';
+
 export const CEILING = 8;   // MB/s at the top of a speed chart or bar until a value needs more room
 // The ceiling grows in steps (8, 16, 32 … MB/s) so a fast server is never clipped and small noise is never magnified.
 export function ceilingFor(values) {
-  const peak = Math.max(0, ...(values || []).filter(value => typeof value === 'number' && Number.isFinite(value)));
+  const peak = Math.max(0, ...(values || []).filter(finite));
   let ceiling = CEILING;
   while (peak > ceiling) ceiling *= 2;
   return ceiling;
 }
 export const SPAN = 45;     // seconds shown; SPAN + 1 slots
 
-const finite = value => typeof value === 'number' && Number.isFinite(value);
 const fixed = value => value.toFixed(1);
 
 // speedSamples [{ at, mbps }] (megabits per second, null = unknown) as MB/s per slot, oldest first.
@@ -75,7 +76,7 @@ export function paths(values, { step, height, max = CEILING, top = 5, fill = fal
 }
 
 // A live chart in an <svg>. `update(series(...))` on every state; `motion()` says whether travel is allowed.
-export function createChart(svg, { fill = false, dot = true, motion = () => false } = {}) {
+export function createChart(svg, { fill = false, dot = true, motion }) {
   const ns = 'http://www.w3.org/2000/svg';
   const group = document.createElementNS(ns, 'g');
   const make = (name, className) => { const node = document.createElementNS(ns, name); node.setAttribute('class', className); group.append(node); return node; };
@@ -123,7 +124,6 @@ export function createChart(svg, { fill = false, dot = true, motion = () => fals
     Promise.resolve(animation.finished).then(() => { if (sliding === animation) { sliding = null; group.style.transform = ''; draw(values); } }, () => {});
   }
   function redraw() { stop(); if (measure()) draw(values); }
-  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(redraw) : null;
-  observer?.observe(svg);
-  return { update, redraw, stop, ceiling: () => max };
+  new ResizeObserver(redraw).observe(svg);
+  return { update, redraw, ceiling: () => max };
 }

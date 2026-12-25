@@ -1,12 +1,11 @@
 // Turns contract values into display values. Unknown stays unknown: every function returns null
 // (shown as —) instead of guessing, repeating an old sample or rounding to zero.
-const finite = value => typeof value === 'number' && Number.isFinite(value);
+export const finite = Number.isFinite;
 export const DASH = '—';
 
 // Download speed from `lastMbps`, only while its 3 s window is fresh. Below 1 MB/s it reads in KB/s.
 export function speed(view, now = Date.now()) {
-  const at = view && Object.prototype.hasOwnProperty.call(view, 'speedObservedAt') ? view.speedObservedAt : view?.lastTransferAt;
-  const age = now - at;
+  const at = view?.speedObservedAt, age = now - at;
   if (!finite(at) || age < -1000 || age > 3000 || !finite(view?.lastMbps) || view.lastMbps < 0) return null;
   return megabytes(view.lastMbps / 8);
 }
@@ -28,8 +27,13 @@ export function buffer(view) {
   const seconds = finite(view?.bufferWallSeconds) ? view.bufferWallSeconds : finite(view?.buffer) ? view.buffer / rate : null;
   return seconds === null || seconds < 0 ? null : seconds;
 }
+export function entryNumbers(type, view, t) {
+  const rate = speed(view), ahead = buffer(view), known = view?.media?.present;
+  const speedPart = `${known && rate ? rate.unit === 'MB/s' ? rate.mb.toFixed(1) : rate.value : DASH}<small>${rate?.unit || 'MB/s'}</small>`;
+  const bufferPart = `${known && ahead !== null ? Math.round(ahead) : DASH}<small>${t('seconds')}</small>`;
+  return type === 'speed' ? speedPart : type === 'buffer' ? bufferPart : speedPart + '<span class="gap"></span>' + bufferPart;
+}
 export const seconds = value => finite(value) && value >= 0 ? value.toFixed(1) : DASH;
-export const wholeSeconds = value => finite(value) && value >= 0 ? String(Math.round(value)) : DASH;
 
 // Elapsed wall time as a short age, or null when unknown.
 export function age(at, t, now = Date.now()) {

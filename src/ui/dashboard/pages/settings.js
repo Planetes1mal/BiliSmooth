@@ -9,8 +9,6 @@ import { T, segmented, toggle, line } from './parts.js';
 
 const accentKeys = { blue: 'accentBlue', teal: 'accentTeal', green: 'accentGreen', orange: 'accentOrange', pink: 'accentPink', graphite: 'accentGraphite' };
 const entryKeys = { icon: 'entryIcon', buffer: 'entryBuffer', speed: 'entrySpeed', combined: 'entryCombined' };
-// The preview dot takes the real entry's tone, so Bilibili default reads idle here too.
-const dotClass = { ok: '', warn: 'warn', error: 'err', idle: 'idle' };
 // The two-column width; dashboard.css uses the same media query.
 const WIDE = '(min-width: 1440px)';
 
@@ -23,7 +21,7 @@ export function createSettings(stack, app) {
   const shown = toggle('showFloating', save('showFloating'));
   const tiles = settings.floatingEntryTypes.map(type => {
     const input = h('input', { type: 'radio', name: 'entry', value: type, onchange: () => input.checked && app.save({ floatingEntryType: type }) });
-    const pill = h('span.fc-entry' + (type === 'icon' ? '.round' : ''), { 'aria-hidden': 'true' });
+    const pill = h('span.entry' + (type === 'icon' ? '.round' : ''), { 'aria-hidden': 'true' });
     const tile = h('label.etile', input, pill, T(entryKeys[type]));
     tile.insertAdjacentHTML('beforeend', icon('check', 'ic okmark'));
     return { type, input, pill, tile };
@@ -82,32 +80,22 @@ export function createSettings(stack, app) {
     app.save({ ...settings.defaults, theme, lang, accent, floatingEntryType, showFloating }, { done: 'restored' });
   }
 
-  function entryNumbers() {
-    const { view, connected, t } = app;
-    const speed = connected ? format.speed(view) : null, buffer = connected && view.media?.present ? format.buffer(view) : null;
-    const short = speed ? (speed.unit === 'MB/s' ? speed.mb.toFixed(1) : speed.value) : null;
-    return { speed: short, speedUnit: speed?.unit || 'MB/s', buffer: buffer === null ? null : String(Math.round(buffer)), seconds: t('seconds') };
-  }
-  function renderPill(item, values, tone) {
-    const key = JSON.stringify([values, tone]);
-    if (item.pill.dataset.key === key) return;
-    item.pill.dataset.key = key;
-    const dot = `<i class="dot${tone ? ' ' + tone : ''}"></i>`;
-    const pair = (value, unit) => `${value ?? '—'}<small>${unit}</small>`;
-    item.pill.innerHTML = item.type === 'icon' ? mark + dot
-      : dot + (item.type === 'buffer' ? pair(values.buffer, values.seconds)
-        : item.type === 'speed' ? pair(values.speed, values.speedUnit)
-          : pair(values.speed, values.speedUnit) + '<span class="gap"></span>' + pair(values.buffer, values.seconds));
+  function renderPill({ type, pill }, tone) {
+    const dot = '<i class="dot"></i>', html = type === 'icon' ? mark + dot : dot + format.entryNumbers(type, app.view, app.t);
+    pill.dataset.tone = tone;
+    if (pill.dataset.key === html) return;
+    pill.dataset.key = html;
+    pill.innerHTML = html;
   }
 
   function render() {
     const { config, connected, view } = app;
-    const state = projectPlayback(view, connected), tone = dotClass[statusKeys(view, state).tone] ?? 'idle', values = entryNumbers();
+    const state = projectPlayback(view, connected), tone = statusKeys(view, state).tone;
     for (const item of tiles) {
       const on = config.floatingEntryType === item.type;
       if (item.input.checked !== on) item.input.checked = on;
       item.tile.classList.toggle('on', on);
-      renderPill(item, values, tone);
+      renderPill(item, tone);
     }
     shown.checked = config.showFloating !== false;
     for (const node of [entryTiles, positionRow]) node.classList.toggle('off', !shown.checked);
@@ -126,5 +114,5 @@ export function createSettings(stack, app) {
     const choice = serverChoice(config);
     akamaiRow.classList.toggle('off', choice === 'auto' || choice === 'default');
   }
-  return { render, translate() { for (const item of tiles) item.pill.dataset.key = ''; } };
+  return { render };
 }

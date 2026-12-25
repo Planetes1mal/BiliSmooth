@@ -6,15 +6,14 @@ import { projectPlayback, statusKeys, serverChoice, testResult, testBlocker } fr
 import { h, text, show, figure } from '../dom.js';
 import { createChart, series } from '../chart.js';
 import { rows as logRows, CATEGORY_KEYS } from '../events.js';
-import { serverSelect, unitOf, eventRow, modeKey } from './parts.js';
+import { T, serverSelect, unitOf, eventRow, modeKey } from './parts.js';
 
 const glyphs = { smooth: wave, playing: wave, buffering: wave, frozen: icon('alert'), error: icon('alert'), blocked: icon('alert'),
   paused: icon('pause'), ended: icon('stop'), seeking: icon('refresh') };
 
 export function createOverview(stack, app) {
-  const T = key => h('span', { 'data-t': key });
   const banner = h('section.card.status', h('span.glyph'), h('div', h('b'), h('small')));
-  const kpi = (key, extra = []) => h('section.card.kpi', h('span.lbl', T(key)), h('strong'), ...extra);
+  const kpi = key => h('section.card.kpi', h('span.lbl', T(key)), h('strong'));
   const speed = kpi('speed'), buffered = kpi('buffered'), switches = kpi('switchesThisVideo');
   const server = h('button.card.kpi.link', { type: 'button', onclick: () => app.go('routes') }, h('span.lbl', T('currentServer'), h('span', { html: icon('right') })), h('strong'), h('span.sub'));
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -77,5 +76,5 @@ export function createOverview(stack, app) {
     const latest = logRows(view.events, { t, lang, limit: 3, notable: true }), key = JSON.stringify([latest, lang]);
     if (key !== eventsKey) { eventsKey = key; events.replaceChildren(...latest.map(row => eventRow(row, t(CATEGORY_KEYS[row.category]), 'ev'))); }
   }
-  return { render, translate() { eventsKey = ''; select.reset(); }, enter() { chart.redraw(); } };
+  return { render, enter() { chart.redraw(); } };
 }
