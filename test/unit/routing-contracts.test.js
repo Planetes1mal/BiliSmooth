@@ -166,12 +166,10 @@ test('existing and later playback globals plus JSON revivers use the same indepe
     const h = load({ config: { selection: 'fixed' }, globals: { [name]: payload() } });
     assert.equal(h.scope[name].data.dash.video[0].baseUrl, media(A));
     h.scope[name] = payload(); assert.equal(h.scope[name].data.dash.video[0].baseUrl, media(A));
-    h.api.destroy();
   }
   const h = load({ config: { selection: 'fixed' } });
   const parsed = h.scope.JSON.parse(JSON.stringify(payload()), (key, value) => key === 'id' ? 999 : value);
   assert.equal(parsed.data.dash.video[0].id, 999); assert.equal(parsed.data.dash.video[0].baseUrl, media(A));
-  h.api.destroy();
 });
 
 test('binary fetch string, URL and Request inputs retain native bodies and request options', async () => {
@@ -187,7 +185,7 @@ test('binary fetch string, URL and Request inputs retain native bodies and reque
     const call = h.calls.at(-1), effective = new Request(call.input, call.init);
     assert.equal(effective.url, media(A)); assert.equal(effective.cache, 'no-store');
     if (kind === 'request') { assert.equal(effective.headers.get('range'), 'bytes=10-20'); assert.equal(effective.credentials, 'omit'); controller.abort(); assert.equal(effective.signal.aborted, true); }
-    assert.equal(await result.text(), 'BINARY'); h.api.destroy();
+    assert.equal(await result.text(), 'BINARY');
   }
 });
 
@@ -203,10 +201,9 @@ test('transformed metadata responses keep native clone and independent body cons
     assert.equal((await response.json()).data.dash.video[0].baseUrl, media(A));
     assert.throws(() => response.clone(), TypeError);
   }
-  h.api.destroy();
 });
 
-test('completed XHR readers restore on destroy and reused XHR objects cannot leak the previous transformed body', () => {
+test('reused XHR objects cannot leak the previous transformed body', () => {
   const h = load({ config: { selection: 'fixed' } });
   const address = 'https://api.bilibili.com/x/player/playurl';
   const xhr = h.xhr(address, { text: JSON.stringify(payload()), complete: true });
@@ -214,9 +211,6 @@ test('completed XHR readers restore on destroy and reused XHR objects cannot lea
   xhr.open('GET', address); xhr.send(); xhr.status = 200; xhr.text = '{"data":{"unrelated":true}}'; xhr.readyState = 4;
   xhr.emit('load'); xhr.emit('loadend', { loaded: xhr.text.length });
   assert.deepEqual(JSON.parse(xhr.responseText), { data: { unrelated: true } });
-  h.api.destroy();
-  assert.equal(Object.hasOwn(xhr, 'response'), false); assert.equal(Object.hasOwn(xhr, 'responseText'), false);
-  assert.equal(h.scope.XMLHttpRequest.prototype.open, h.native.open);
 });
 
 test('synchronous XHR reuse retains the completed body evidence before native fields reset', () => {
@@ -231,7 +225,6 @@ test('synchronous XHR reuse retains the completed body evidence before native fi
     assert.equal(completed[0].id, h.events.find(value => value.type === 'request').id);
     assert.equal(completed[0].bytes, 256); assert.equal(completed[0].responseUrl, media(A));
     assert.equal(completed[0].complete, true); assert.equal(xhr.url, media(B));
-    h.api.destroy();
   }
 });
 
@@ -246,7 +239,6 @@ test('lightweight kernel flags expose reload and current delivery state without 
   assert.equal(h.api.getFlags().needReload, h.api.getState().needReload);
   const changed = h.api.getFlags(); changed.needReload = false;
   assert.equal(h.api.getFlags().needReload, true);
-  h.api.destroy();
 });
 
 test('protected capability slots remain inert when a later page publisher assigns SDKs or peer constructors', () => {
@@ -264,7 +256,7 @@ test('protected capability slots remain inert when a later page publisher assign
     const gate = h.scope[name]; h.scope[name] = function Publisher() { initialized++; };
     assert.equal(h.scope[name], gate); assert.throws(() => new h.scope[name](), { name: 'NotAllowedError' });
   }
-  assert.equal(initialized, 0); h.api.destroy(); assert.equal(h.api.getFlags().needReload, true);
+  assert.equal(initialized, 0);
 });
 
 test('startup removes legacy ranking and feedback keys without probing or adopting their target', async () => {
@@ -277,7 +269,7 @@ test('startup removes legacy ranking and feedback keys without probing or adopti
     assert.equal(h.calls.length, 0); assert.equal(h.config().pcdnHost, A);
     assert.equal(store.has(rank), false); assert.equal(store.has(old), false); assert.equal(store.get('unrelated'), 'retained');
     store.set(rank, 'new unrelated observation'); h.scope.__playinfo__ = payload(); await h.flush();
-    assert.equal(store.has(rank), true, 'legacy cleanup runs at startup only'); h.api.destroy();
+    assert.equal(store.has(rank), true, 'legacy cleanup runs at startup only');
   }
 });
 

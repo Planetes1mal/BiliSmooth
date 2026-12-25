@@ -54,7 +54,6 @@ export default function load(options = {}) {
     setInterval(fn, delay) { timers.set(++serial, { fn, at: time + delay, interval: delay }); return serial; }, clearInterval: id => timers.delete(id), postMessage() {} });
   if (options.fetch) scope.fetch = async (input, init) => { calls.push({ input, init }); return options.fetch(input, init, { advance: ms => time += ms, scope }); };
   Object.assign(scope, options.globals || {}); scope.globalThis = scope; scope.window = scope;
-  const native = { json: scope.JSON.parse, parse: scope.JSON.parse, fetch: scope.fetch, open: XHR.prototype.open, send: XHR.prototype.send };
   let kernel, api;
   if (session) {
     api = createSession({ scope, version: '2.8.3', createKernel: input => { kernel = createKernel({ ...input, ...options.kernelOptions }); return kernel; } });
@@ -82,11 +81,11 @@ export default function load(options = {}) {
   const advance = options.kernel ? async ms => { for (const _ of ticks(ms)) await flush(); await flush(); }
     : (ms, detail) => { for (const _ of ticks(ms, detail)) {} };
   function request(raw) { const xhr = new scope.XMLHttpRequest(); xhr.open('GET', raw); xhr.send(); return xhr; }
-  return { scope, document, video, api, kernel, native, originals: native, calls, events, store, timers, advance, flush, request,
+  return { scope, document, video, api, kernel, calls, events, store, timers, advance, flush, request,
     state: () => clone(api.getState()), config: () => clone(api.getConfig()), now: () => time,
     replacePlayer(next = null) { currentVideo = next; }, buffer: seconds => { bufferEnd = video.currentTime + seconds; },
     stopObservations() { for (const [id, timer] of timers) if (timer.interval === 1000 && timer.fn.name === 'tick') timers.delete(id); },
-    close() { scope.emit('pagehide'); kernel.destroy(); },
+    close() { scope.emit('pagehide'); },
     xhr(url, { method = 'GET', type = '', text = '', status = 200, complete = false } = {}) {
       const xhr = new scope.XMLHttpRequest(); xhr.open(method, url); xhr.responseType = type; xhr.send();
       if (complete) { xhr.responseHeaders['content-type'] = 'application/json'; xhr.text = text; xhr.complete(text.length, status); }

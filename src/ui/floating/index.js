@@ -19,7 +19,7 @@ function boot(scope) {
   const document = scope.document, runtime = scope.BiliSmoothRuntime, settings = scope.BiliSmoothSettings, engine = scope.BiliSmoothMotion;
   if (!document || !runtime || !settings || scope.BiliSmoothFloating) return;
   const darkQuery = scope.matchMedia('(prefers-color-scheme: dark)'), reduceQuery = scope.matchMedia('(prefers-reduced-motion: reduce)');
-  const cleanups = [], opening = new Map();
+  const opening = new Map();
   let host, shadow, protection, snapHint, domObserver;
   let mounted = false, suspended = false, phase = 'edge', view = {}, t = translator('zh'), motionPreference = true;
   let hoverTimer = null, pointerInside = false, previewDismissed = false, touchEntry = false, suppressFocus = false, suppressClickUntil = 0;
@@ -39,7 +39,7 @@ function boot(scope) {
   } catch { /* An unreadable position falls back to the default corner. */ }
 
   const $ = id => shadow?.getElementById(id);
-  const listen = (target, name, callback, options) => { target.addEventListener(name, callback, options); cleanups.push(() => target.removeEventListener(name, callback, options)); };
+  const listen = (target, name, callback, options) => target.addEventListener(name, callback, options);
   const motionOn = () => host?.dataset.motion === 'on' && !!engine?.animate;
   const setText = (node, value) => { if (node && node.textContent !== value) node.textContent = value; };
   const setHtml = (node, value) => { if (node && node.dataset.html !== value) { node.innerHTML = value; node.dataset.html = value; } };
@@ -719,22 +719,7 @@ function boot(scope) {
     },
     open() { syncLifecycle(); if (mounted) { place(true); if (!host.hidden) setPhase('panel', { focus: true }); } },
     collapse() { setPhase(phase === 'panel' ? 'preview' : 'edge', { focus: true }); },
-    refresh() { syncLifecycle(); queueRender(); queueLayout(); },
-    destroy() {
-      suspended = true; mounted = false;
-      unsubscribe?.();
-      clearHover(); stopMorph();
-      if (renderFrame !== null) scope.cancelAnimationFrame(renderFrame);
-      if (layoutFrame !== null) scope.cancelAnimationFrame(layoutFrame);
-      domObserver?.disconnect(); protection?.disconnect();
-      for (const remove of cleanups.splice(0)) remove();
-      for (const pending of opening.values()) { scope.clearTimeout(pending.timer); pending.reject(new Error('surface-closed')); }
-      opening.clear();
-      stopPositionAnimation(false);
-      snapHint?.remove();
-      host?.remove();
-      if (scope.BiliSmoothFloating === api) delete scope.BiliSmoothFloating;
-    }
+    refresh() { syncLifecycle(); queueRender(); queueLayout(); }
   };
   scope.BiliSmoothFloating = api;
 
@@ -750,12 +735,12 @@ function boot(scope) {
     if (mounted && !drag && phase !== 'edge' && !event.composedPath().includes(host)) { pointerInside = false; previewDismissed = true; setPhase('edge'); }
   }, true);
   // The setting can change while the page is open (from the dashboard or another tab): unmount or mount at once.
-  cleanups.push(runtime.subscribe(() => {
+  runtime.subscribe(() => {
     const next = runtime.getConfig().showFloating !== false;
     if (next === allowed) return;
     allowed = next;
     syncLifecycle(); queueLayout();
-  }));
+  });
   listen(scope, 'resize', queueLayout);
   if (scope.visualViewport) { listen(scope.visualViewport, 'resize', queueLayout); listen(scope.visualViewport, 'scroll', queueLayout); }
   // Scrolling moves page regions under a fixed control; that matters only before the first placement.
@@ -767,9 +752,7 @@ function boot(scope) {
   listen(scope, 'hashchange', () => { syncLifecycle(); queueLayout(); });
   for (const method of ['pushState', 'replaceState']) {
     const original = scope.history[method];
-    const wrapped = function (...args) { const result = original.apply(this, args); syncLifecycle(); queueLayout(); return result; };
-    scope.history[method] = wrapped;
-    cleanups.push(() => { if (scope.history[method] === wrapped) scope.history[method] = original; });
+    scope.history[method] = function (...args) { const result = original.apply(this, args); syncLifecycle(); queueLayout(); return result; };
   }
   listen(scope, 'message', event => {
     if (event.source !== scope || event.origin !== scope.location.origin) return;

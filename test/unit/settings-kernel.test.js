@@ -47,8 +47,8 @@ function load() {
     __playinfo__: { data: { dash: { video: [{ id: 80, baseUrl: peer, backupUrl: [] }] } } }
   });
   scope.globalThis = scope;
-  const api = createSession({ scope, version: pkg.version });
-  const kernel = createKernel({ scope });
+  let kernel;
+  const api = createSession({ scope, version: pkg.version, createKernel: options => kernel = createKernel(options) });
   const message = config => scope.emit('message', { source: scope, origin: scope.location.origin, data: { __bilismoothConfig: 'config', config } });
   return { scope, kernel, api, dispatches, messages, timers, store, rankKey, message };
 }
@@ -79,8 +79,8 @@ test('initial automatic storage handshake ignores removed ranking and preserves 
   assert.equal(h.messages.filter(row => row.__bilismoothConfig === 'save').length, 0);
   assert.equal(JSON.parse(h.store.get('bilismooth.startup.v4')).pcdnHost, A);
   await assertNativeDispatch(h, A);
+  assert.equal(h.api.getState().events.filter(event => event.type === 'request').length, 2);
   assert.doesNotMatch(JSON.stringify(h.api.getDiagnostics()), /IN_MEMORY_ONLY|\?sign/);
-  h.kernel.destroy();
 });
 
 test('initial fixed storage preference controls dispatch without restoring old automatic selection', async () => {
@@ -93,23 +93,4 @@ test('initial fixed storage preference controls dispatch without restoring old a
   assert.equal(h.messages.filter(row => row.__bilismoothConfig === 'save').length, 0);
   assert.equal(h.api.getState().needReload, true, 'an already delivered manifest precedes the fixed preference');
   await assertNativeDispatch(h, A);
-  h.kernel.destroy();
-});
-
-test('adapter reinjection and repeated create retain a single kernel and one network interception layer', async () => {
-  const h = load();
-  const hooks = { parse: h.scope.JSON.parse, fetch: h.scope.fetch, open: h.scope.XMLHttpRequest.prototype.open,
-    send: h.scope.XMLHttpRequest.prototype.send, header: h.scope.XMLHttpRequest.prototype.setRequestHeader };
-  const beforeTimers = h.timers.size, session = h.api;
-  assert.equal(createSession({ scope: h.scope }), session);
-  const again = createKernel({ scope: h.scope, config: { pcdnHost: 'ignored.example' } });
-  assert.equal(again, h.kernel);
-  assert.equal(h.timers.size, beforeTimers);
-  assert.equal(h.scope.JSON.parse, hooks.parse); assert.equal(h.scope.fetch, hooks.fetch);
-  assert.equal(h.scope.XMLHttpRequest.prototype.open, hooks.open); assert.equal(h.scope.XMLHttpRequest.prototype.send, hooks.send);
-  assert.equal(h.scope.XMLHttpRequest.prototype.setRequestHeader, hooks.header);
-  h.message(settings.normalize({ selection: 'auto', pcdnHost: A }));
-  await assertNativeDispatch(h, A);
-  assert.equal(h.api.getState().events.filter(event => event.type === 'request').length, 2);
-  h.kernel.destroy();
 });

@@ -6,8 +6,8 @@ import { constants as C, decide, behindCount, countedStalls } from '../core/deli
 const playerEvents = ['waiting', 'stalled', 'playing', 'canplay', 'suspend', 'pause', 'seeking', 'seeked', 'emptied', 'ended', 'error'];
 
 export function createDeliveryMonitor({ root, document, now, wallNow, config, active, delivery, ledger, race, playbackEvidence, getPlayer, log }) {
-  let watchedVideo = null, timer = null;
-  const every = (root.setInterval || globalThis.setInterval).bind(root), clearEvery = (root.clearInterval || globalThis.clearInterval).bind(root);
+  let watchedVideo = null;
+  const every = (root.setInterval || globalThis.setInterval).bind(root);
   function playerContext() {
     return { readyState: Number.isFinite(watchedVideo?.readyState) ? watchedVideo.readyState : null,
       paused: !!watchedVideo?.paused, seeking: !!watchedVideo?.seeking, ended: !!watchedVideo?.ended,
@@ -74,11 +74,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
   }
   function start() {
     document?.addEventListener?.('visibilitychange', onVisibilityChange); watchVideo();
-    timer = every(evaluate, C.DELIVERY_TICK_MS);
+    every(evaluate, C.DELIVERY_TICK_MS);
   }
-  function stop() {
-    clearEvery(timer); unwatch();
-    document?.removeEventListener?.('visibilitychange', onVisibilityChange);
-  }
-  return { start, stop, evaluate, watchVideo, watched: () => watchedVideo };
+  return { start, evaluate, watchVideo, watched: () => watchedVideo };
 }

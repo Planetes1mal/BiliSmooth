@@ -2,13 +2,10 @@
 // from the native events, and prepares textual playinfo responses on read.
 import { readUrl, textual, relevant, signalText } from './request-rules.js';
 
-export function installXhrHook({ scope, json, parse, stringify, now, isDisposed, route, begin, transfer, transform, fragmentKey, onSent }) {
+export function installXhrHook({ scope, json, parse, stringify, now, route, begin, transfer, transform, fragmentKey, onSent }) {
   const XHR = scope.XMLHttpRequest, xhrPrototype = XHR?.prototype;
   const original = { open: xhrPrototype?.open, send: xhrPrototype?.send, header: xhrPrototype?.setRequestHeader, abort: xhrPrototype?.abort };
-  const transactions = new WeakMap(), live = new Set(), readers = new Set();
-  const earlyListeners = new WeakMap(), earlyReferences = new Set();
-  const Weak = scope.WeakRef || globalThis.WeakRef;
-  let wrappedXHR = null;
+  const transactions = new WeakMap(), live = new Set(), earlyListeners = new WeakMap();
   function detach(tx, restore) {
     for (const [name, callback, capture] of tx.listeners) tx.xhr.removeEventListener(name, callback, capture);
     tx.listeners.length = 0; live.delete(tx);
@@ -37,29 +34,26 @@ export function installXhrHook({ scope, json, parse, stringify, now, isDisposed,
   }
   function attachEarly(xhr) {
     if (earlyListeners.has(xhr)) return;
-    const record = { xhr, listeners: [] };
-    const register = (name, callback) => { xhr.addEventListener(name, callback, true); record.listeners.push([name, callback]); };
+    const listeners = [];
+    const register = (name, callback) => { xhr.addEventListener(name, callback, true); listeners.push([name, callback]); };
     // XHR is a target-only EventTarget in Chromium: capture alone cannot
     // overtake a previously registered player listener. Register on the
     // native instance before returning it from the constructor instead.
     for (const [event, result] of [['timeout','timeout'], ['error','network-error'], ['abort','aborted']]) register(event, () => {
-      const tx = transactions.get(xhr); if (!isDisposed() && tx?.sent) outcome(tx, result);
+      const tx = transactions.get(xhr); if (tx?.sent) outcome(tx, result);
     });
     const httpFailure = () => {
       const tx = transactions.get(xhr), status = Number(xhr.status) || 0;
       // DONE/status 0 also precedes abort and timeout. Wait for their native
       // event rather than turning cancellation into a network failure.
-      if (!isDisposed() && tx?.sent && xhr.readyState === 4 && status > 0 && (status < 200 || status >= 300)) outcome(tx, 'http-error');
+      if (tx?.sent && xhr.readyState === 4 && status > 0 && (status < 200 || status >= 300)) outcome(tx, 'http-error');
     };
     register('readystatechange', httpFailure); register('load', httpFailure);
-    earlyListeners.set(xhr, record);
-    if (Weak) { for (const ref of earlyReferences) if (!ref.deref()) earlyReferences.delete(ref); earlyReferences.add(new Weak(record)); }
+    earlyListeners.set(xhr, listeners);
   }
   function detachEarly(xhr) {
-    const record = earlyListeners.get(xhr);
-    if (!record) return;
-    for (const [name, callback] of record.listeners) xhr.removeEventListener(name, callback, true);
-    record.listeners.length = 0; earlyListeners.delete(xhr);
+    for (const [name, callback] of earlyListeners.get(xhr) || []) xhr.removeEventListener(name, callback, true);
+    earlyListeners.delete(xhr);
   }
   function descriptor(object, name) {
     for (let current = object; current; current = Object.getPrototypeOf(current)) { const found = Object.getOwnPropertyDescriptor(current, name); if (found) return found; }
@@ -69,7 +63,7 @@ export function installXhrHook({ scope, json, parse, stringify, now, isDisposed,
     if (!relevant(tx.sourceUrl)) return;
     const xhr = tx.xhr, response = descriptor(xhr, 'response'), responseText = descriptor(xhr, 'responseText');
     function prepare() {
-      if (tx.inspected || isDisposed() || xhr.readyState !== 4 || xhr.status < 200 || xhr.status >= 300 || !['', 'text', 'json'].includes(xhr.responseType || '')) return;
+      if (tx.inspected || xhr.readyState !== 4 || xhr.status < 200 || xhr.status >= 300 || !['', 'text', 'json'].includes(xhr.responseType || '')) return;
       tx.inspected = true;
       try {
         const type = xhr.getResponseHeader?.('content-type'); if (type && !textual(type)) return;
@@ -81,13 +75,12 @@ export function installXhrHook({ scope, json, parse, stringify, now, isDisposed,
       } catch {}
     }
     tx.prepare = prepare;
-    if (Weak) { for (const ref of readers) if (!ref.deref()) readers.delete(ref); readers.add(new Weak(tx)); }
     for (const [name, desc] of [['response',response], ['responseText',responseText]]) {
       const previous = Object.getOwnPropertyDescriptor(xhr, name);
       if (!desc?.get || previous?.configurable === false) continue;
       const get = function () {
         const value = desc.get.call(this); // Preserve native receiver and responseType errors first.
-        if (this !== xhr || isDisposed()) return value;
+        if (this !== xhr) return value;
         prepare();
         return !tx.prepared ? value : name === 'response' && xhr.responseType === 'json' ? tx.prepared.value : tx.prepared.text;
       };
@@ -146,26 +139,9 @@ export function installXhrHook({ scope, json, parse, stringify, now, isDisposed,
   }
   if (xhrPrototype && original.open && original.send) {
     xhrPrototype.open = open; xhrPrototype.send = send; if (original.header) xhrPrototype.setRequestHeader = header;
-    wrappedXHR = new Proxy(XHR, { construct(target, args, newTarget) {
+    scope.XMLHttpRequest = new Proxy(XHR, { construct(target, args, newTarget) {
       const xhr = Reflect.construct(target, args, newTarget); attachEarly(xhr); return xhr;
     } });
-    scope.XMLHttpRequest = wrappedXHR;
   }
-  return {
-    transactions, live, original, detach, detachEarly, outcome,
-    dispose() {
-      scope.document?.removeEventListener?.('visibilitychange', onVisibilityChange);
-      for (const tx of [...live]) detach(tx, true);
-      for (const ref of readers) { const tx = ref.deref(); if (tx) detach(tx, true); } readers.clear();
-      for (const ref of earlyReferences) {
-        const record = ref.deref();
-        if (record) for (const [name, callback] of record.listeners) record.xhr.removeEventListener(name, callback, true);
-      }
-      earlyReferences.clear();
-      if (scope.XMLHttpRequest === wrappedXHR) scope.XMLHttpRequest = XHR;
-      if (xhrPrototype?.open === open) xhrPrototype.open = original.open;
-      if (xhrPrototype?.send === send) xhrPrototype.send = original.send;
-      if (xhrPrototype?.setRequestHeader === header) xhrPrototype.setRequestHeader = original.header;
-    }
-  };
+  return { transactions, live, original, detach, detachEarly, outcome };
 }

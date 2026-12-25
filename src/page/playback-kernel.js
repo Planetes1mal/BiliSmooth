@@ -12,24 +12,21 @@ import { createRaceCoordinator } from './route-race.js';
 import { createDeliveryMonitor } from './delivery-monitor.js';
 import { createSnapshots } from './kernel-snapshot.js';
 
-const instances = new WeakMap();
-
 // options: scope, config, onEvent(event), getPlayer(), classifyRequest(originalUrl, url), getPlaybackEvidence().
 export function createKernel(options = {}) {
   const root = options.scope || globalThis;
-  if (instances.has(root)) return instances.get(root);
   const document = root.document, json = root.JSON || JSON;
   const nativeParse = json.parse, nativeStringify = json.stringify, nativeFetch = root.fetch;
   const plainCopy = value => Reflect.apply(nativeParse, json, [Reflect.apply(nativeStringify, json, [value])]);
   const now = () => root.performance?.now?.() ?? Date.now(), wallNow = () => root.Date?.now?.() ?? Date.now();
   const hostOf = raw => { try { return new URL(raw, root.location?.href).hostname; } catch { return ''; } };
   const absolute = raw => { try { return new URL(String(raw), root.location?.href).href; } catch { return String(raw || ''); } };
-  let config = settings.normalize(options.config), policy = createPolicy(config), destroyed = false;
+  let config = settings.normalize(options.config), policy = createPolicy(config);
   const initialGuard = config.p2pGuard;
   const state = { rewriteCount: 0, lastMediaHost: null, needReload: false };
   const delivery = createDeliverySession({ pool: () => [...config.candidatePool, ...config.customHosts] }), syntheticHistory = new Map();
-  const active = () => !destroyed && config.enabled && config.mode !== 'off';
-  function emit(event) { if (!destroyed) try { options.onEvent?.({ at: wallNow(), ...event }); } catch {} }
+  const active = () => config.enabled && config.mode !== 'off';
+  function emit(event) { try { options.onEvent?.({ at: wallNow(), ...event }); } catch {} }
   const log = (type, details = {}) => emit({ type, ...details });
   function playbackEvidence() {
     try {
@@ -78,15 +75,9 @@ export function createKernel(options = {}) {
     if (!active() || config.selection !== 'auto' || !config.stallRecovery) race.stop();
     emit({ type: 'config', config: plainCopy(config) }); return plainCopy(config);
   }
-  function destroy() {
-    if (destroyed) return; race.stop(); monitor.stop(); interceptor?.destroy();
-    if (initialGuard) state.needReload = true;
-    destroyed = true; instances.delete(root);
-  }
   const api = { getConfig: () => plainCopy(config), setConfig, getFlags: views.getFlags, getState: views.getState, resetNetwork,
     retry: () => race.testRoutes(), testRoutes: race.testRoutes,
-    rewriteUrl: (raw, context) => active() ? router.planRoute(raw, context).url : raw, destroy };
-  instances.set(root, api);
+    rewriteUrl: (raw, context) => active() ? router.planRoute(raw, context).url : raw };
   interceptor = installInterceptor({ scope: root, active, route: router.route, prepare: router.prepare, sharingPolicy: initialGuard,
     fragmentKey: ledger.fragmentKey,
     onSynthetic(event) {
