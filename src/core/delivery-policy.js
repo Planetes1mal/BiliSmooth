@@ -64,5 +64,3 @@ export function countedStalls(stalls, { since = 0, now }) {
 }
 // Both durations refer to the same byte count. Only completed contenders enter.
 export function beatsCurrent(candidate, current) { return candidate * constants.RACE_SPEEDUP <= current; }
-const deliveryPolicy = Object.freeze({ constants, decide, beatsCurrent, behindCount, countedStalls });
-export default deliveryPolicy;

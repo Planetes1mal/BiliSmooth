@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import fs from 'node:fs';
-import observer from '../../src/core/media-observer.js';
+import * as observer from '../../src/core/media-observer.js';
 import Delivery from '../../src/core/delivery-session.js';
-import throughput from '../../src/core/throughput.js';
+import * as throughput from '../../src/core/throughput.js';
 import { decide, beatsCurrent } from '../../src/core/delivery-policy.js';
 import load from '../support/kernel-harness.js';
 const url = (id, host = 'upos-sz-mirrorcosov.bilivideo.com') => `https://${host}/upgcxcode/1/${id}.m4s?deadline=123&sign=PRIVATE_${id}`;

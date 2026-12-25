@@ -120,6 +120,3 @@ export function create() {
   }
   return { reset, frame, sample };
 }
-export const constants = Object.freeze({ BASE_FREEZE_MS, MAX_SAMPLE_GAP_MS });
-const frameMonitor = Object.freeze({ create, constants });
-export default frameMonitor;

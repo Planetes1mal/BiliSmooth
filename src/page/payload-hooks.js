@@ -2,7 +2,7 @@
 // and the page globals the player reads at startup.
 import { signalText } from './request-rules.js';
 
-export const PAYLOAD_GLOBALS = ['__playinfo__', '__INITIAL_STATE__', '__NEPTUNE_IS_MY_WAIFU__'];
+const PAYLOAD_GLOBALS = ['__playinfo__', '__INITIAL_STATE__', '__NEPTUNE_IS_MY_WAIFU__'];
 
 export function installPayloadHooks({ scope, json, transform, isDisposed }) {
   const parse = json.parse, restores = [];

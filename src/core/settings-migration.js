@@ -42,5 +42,3 @@ export async function write(storage, config) {
   await storage.set({ [key]: normalized });
   return normalized;
 }
-const migration = Object.freeze({ key, read, write });
-export default migration;

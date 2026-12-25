@@ -142,5 +142,3 @@ export function createPolicy(value) {
   }
   return Object.freeze({ route, prepare, describe });
 }
-const routingPolicy = Object.freeze({ createPolicy, addressForHost });
-export default routingPolicy;

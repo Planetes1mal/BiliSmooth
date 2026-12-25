@@ -107,5 +107,3 @@ export function create(options = {}) {
   function clear() { records.clear(); aliases.clear(); videoId = audioId = null; }
   return { collect, get, request, activeVideo, activeAudio, tracks: () => [...records.values()], clear };
 }
-const mediaObserver = Object.freeze({ create });
-export default mediaObserver;

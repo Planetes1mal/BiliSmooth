@@ -41,5 +41,3 @@ export async function race(options) {
   return { winner, runnerUp: samples.find(sample => sample.ok && sample !== winner) || null,
     samples, totalBytes: samples.reduce((sum, sample) => sum + sample.bytes, 0) };
 }
-const networkProbe = Object.freeze({ race });
-export default networkProbe;
