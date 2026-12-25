@@ -2,6 +2,7 @@
 // through the content script, and the background's settings authority when no tab answers.
 // Status: 'connecting' | 'no-tab' | 'connected' | 'no-response' | 'stale'.
 import settings from '../../core/settings.js';
+import { choicePatch } from '../shared/playback.js';
 
 const CONFIG_KEY = 'bilismooth.config.v4', POLL_MS = 1200, RELOAD_GRACE_MS = 8000;
 
@@ -92,8 +93,7 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
       // Only a reply from the video tab is its state; the background's reply to a patch carries only the config.
       let result, fromTab = false;
       if ((action === 'config' || action === 'applyRoute') && !connected()) {
-        const mode = state.config.mode === 'off' ? 'bad-only' : state.config.mode;
-        result = await patchGlobal(action === 'applyRoute' ? { enabled: true, selection: 'fixed', pcdnHost: patch?.host, mode } : patch);
+        result = await patchGlobal(action === 'applyRoute' ? choicePatch(patch?.host, state.config) : patch);
       } else { result = await request(action, patch); fromTab = true; }
       if (token !== generation) throw Error('selection-changed');
       if (fromTab && action !== 'diagnostics' && connected() && sequence >= applied) { applied = sequence; state.snapshot = result; adopt(result.config); }

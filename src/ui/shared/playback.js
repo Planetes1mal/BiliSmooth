@@ -28,17 +28,18 @@ export function serverChoice(config) {
   if (!routingActive(config)) return 'default';
   return config.selection === 'fixed' ? config.pcdnHost : 'auto';
 }
-// The settings patch for a choice. A fixed host goes through runtime.applyRoute instead.
+// The settings patch for a choice. With a video tab, a fixed host goes through runtime.applyRoute instead.
 export function choicePatch(choice, config) {
   if (choice === 'default') return { enabled: false };
-  return { enabled: true, selection: 'auto', mode: config?.mode === 'off' ? 'bad-only' : config?.mode || 'bad-only' };
+  const mode = config.mode === 'off' ? 'bad-only' : config.mode;
+  return choice === 'auto' ? { enabled: true, selection: 'auto', mode } : { enabled: true, selection: 'fixed', pcdnHost: choice, mode };
 }
 
 // Headline keys for the state banner, with a detail only where the headline cannot say why (availability).
 // Availability and routing-off outrank playback.
 export function statusKeys(view, state) {
   const reason = view?.availability?.reason;
-  if (reason) return { tone: 'error', title: reason === 'payment' ? 'payment' : reason === 'region' ? 'region' : 'unavailable', detail: (reason === 'payment' ? 'payment' : reason === 'region' ? 'region' : 'unavailable') + 'Detail' };
+  if (reason) return { tone: 'error', title: reason, detail: reason + 'Detail' };
   const tone = { smooth: 'ok', playing: 'ok', buffering: 'warn', frozen: 'error', error: 'error' }[state] || 'idle';
   if (!routingActive(view?.config) && ['smooth', 'playing'].includes(state)) return { tone: 'idle', title: 'defaultOn', detail: null };
   return { tone, title: state === 'disconnected' ? 'waiting' : state, detail: null };
