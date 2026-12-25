@@ -22,7 +22,7 @@ function urlsOf(item) {
     const backups = item[key];
     if (Array.isArray(backups)) values.push(...backups.slice(0, MAX_URLS));
   }
-  return [...new Set(values.filter(raw => parsed(raw)))].slice(0, MAX_URLS);
+  return [...new Set(values)].filter(raw => parsed(raw)).slice(0, MAX_URLS);
 }
 function positive(value) { const n = Number(value); return Number.isFinite(n) && n > 0 ? n : 0; }
 function frameRate(value) {

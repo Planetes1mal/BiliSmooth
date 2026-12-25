@@ -161,6 +161,28 @@ test('unrelated JSON is untouched and changed cyclic objects retain their graph 
   assert.equal(result.__proto__.baseUrl, media(A)); assert.equal(input.__proto__.baseUrl, peer);
 });
 
+test('preparation never copies or edits a payload it leaves alone, and changed payloads keep unrelated text', () => {
+  const frozen = value => { for (const child of Object.values(value)) if (child && typeof child === 'object') frozen(child); return Object.freeze(value); };
+  let reads = 0;
+  const nested = levels => levels ? { child: nested(levels - 1) } : { get title() { reads++; return 'read'; } };
+  for (const [config, levels] of [[{}, 25], [{ enabled: false }, 0], [{ mode: 'off' }, 0]]) {
+    const state = frozen({ videoData: { title: 'mp4 or m4s?', desc: 'line one\nline two', pic: 'https://i0.hdslb.com/bfs/a.jpg' }, sections: [nested(levels)] });
+    reads = 0; const result = policy.createPolicy(config).prepare(state);
+    assert.equal(result.value, state); assert.equal(result.changed, false); assert.deepEqual(result.rewrites, []);
+    assert.equal(reads, 0, 'a copy would read every property');
+  }
+  const input = frozen({ title: 'mp4 or m4s?', ...payload() }), result = policy.createPolicy({}).prepare(input);
+  assert.equal(result.value.title, 'mp4 or m4s?'); assert.equal(result.value.data.dash.video[0].baseUrl, media(A));
+  assert.equal(input.data.dash.video[0].baseUrl, peer); assert.equal(result.rewrites.length, 1);
+});
+
+test('addresses split by tabs or line breaks and escaped sharing markers are still recognized', () => {
+  const plan = policy.createPolicy({});
+  assert.equal(plan.prepare({ url: peer.replace('.m4s', '.m\t4s').replace('/upgcxcode/', '/up\ngcxcode/') }).changed, true);
+  for (const query of ['os=mcdn', 'OS=McDn', 'os=%6dcdn', '%6fs=mcdn']) assert.equal(plan.describe(media(B) + '&' + query).shared, true, query);
+  for (const query of ['os=cos', 'x=mcdn', 'a=%2C']) assert.equal(plan.describe(media(B) + '&' + query).shared, false, query);
+});
+
 test('existing and later playback globals plus JSON revivers use the same independent preparation contract', () => {
   for (const name of ['__playinfo__', '__INITIAL_STATE__', '__NEPTUNE_IS_MY_WAIFU__']) {
     const h = load({ config: { selection: 'fixed' }, globals: { [name]: payload() } });

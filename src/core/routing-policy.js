@@ -10,6 +10,7 @@ const namespaces = [
   { suffixes: ['mcdn.bilivideo.com', 'mcdn.bilivideo.cn', 'mcdn.bilivideo.net'], tag: 'relay-source' },
   { suffixes: ['szbdyd.com'], tag: 'scheduler' }
 ];
+const mediaText = /m4s|mp4|flv|m3u8|upgcxcode|resource|live-bvc|[\t\n\r]/i;
 const within = (host, suffix) => host === suffix || host.endsWith('.' + suffix);
 const sharedMarker = params => Array.from(params).some(([key, value]) => key.toLowerCase() === 'os' && value.toLowerCase() === 'mcdn');
 function readAddress(input) {
@@ -21,7 +22,7 @@ function readAddress(input) {
     for (const group of namespaces) if (group.suffixes.some(suffix => within(host, suffix))) tags.add(group.tag);
     const numeric = host.startsWith('[') || labels.length === 4 && labels.every(label => /^\d+$/.test(label));
     const redirector = labels[0].startsWith('upos-') && labels[0].includes('302');
-    if (numeric || redirector || host === 'upos-sz-mirror14b.bilivideo.com' || sharedMarker(url.searchParams)) tags.add('shared');
+    if (numeric || redirector || host === 'upos-sz-mirror14b.bilivideo.com' || /mcdn|%/i.test(url.search) && sharedMarker(url.searchParams)) tags.add('shared');
     if (tags.has('relay-source')) tags.add('shared');
     const media = /\.(m4s|mp4|flv|m3u8)$/i.test(url.pathname)
       || ['upgcxcode', 'v1/resource', 'live-bvc'].some(prefix => url.pathname.startsWith('/' + prefix + '/'));
@@ -87,8 +88,7 @@ function createPlanner(config) {
   };
 }
 function graphCopy(input) {
-  if (!input || typeof input !== 'object') return input;
-  const result = Array.isArray(input) ? [] : {}, copies = new Map([[input, result]]), pending = [input];
+  const copies = new Map([[input, Array.isArray(input) ? [] : {}]]), pending = [input];
   while (pending.length) {
     const source = pending.pop(), target = copies.get(source);
     for (const key of Object.keys(source)) {
@@ -100,7 +100,7 @@ function graphCopy(input) {
       Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
     }
   }
-  return result;
+  return copies;
 }
 function objects(input, depthLimit) {
   const queue = [{ value: input, depth: 0 }], seen = new Set(), found = [];
@@ -118,14 +118,13 @@ export function createPolicy(value) {
   function describe(raw) { return describeAddress(readAddress(raw), config); }
   function prepare(input) {
     if (!input || typeof input !== 'object') return { value: input, changed: false, rewrites: [] };
-    const copy = graphCopy(input), nodes = objects(copy, config.maxDepth), rewrites = [];
-    let changed = false;
-    for (const node of nodes) {
-      for (const key of Object.keys(node)) if (typeof node[key] === 'string') {
+    const rewrites = [], edits = [];
+    if (!active) return { value: input, changed: false, rewrites };
+    for (const node of objects(input, config.maxDepth)) {
+      for (const key of Object.keys(node)) if (typeof node[key] === 'string' && mediaText.test(node[key])) {
         const result = route(node[key]);
-        if (result.changed) { node[key] = result.url; rewrites.push(result); changed = true; }
+        if (result.changed) { edits.push([node, key, result.url]); rewrites.push(result); }
       }
-      if (!active) continue;
       const entries = node.url_info;
       if (Array.isArray(entries) && entries.length > 1 && entries.every(entry => typeof entry?.host === 'string')) {
         const allowed = entries.filter(entry => {
@@ -133,12 +132,15 @@ export function createPolicy(value) {
           return !describe(raw).shared && !sharedMarker(new URLSearchParams(String(entry.extra || '').replace(/^[?&]/, '')));
         });
         if (allowed.length && allowed.length < entries.length) {
-          node.url_info = allowed; changed = true;
+          edits.push([node, 'url_info', allowed]);
           for (const entry of entries) if (!allowed.includes(entry)) rewrites.push({ changed: true, original: entry.host, url: allowed[0].host, reason: 'live-address-filter' });
         }
       }
     }
-    return { value: changed ? copy : input, changed, rewrites };
+    if (!edits.length) return { value: input, changed: false, rewrites };
+    const copies = graphCopy(input);
+    for (const [node, key, value] of edits) copies.get(node)[key] = typeof value === 'string' ? value : value.map(entry => copies.get(entry));
+    return { value: copies.get(input), changed: true, rewrites };
   }
   return Object.freeze({ route, prepare, describe });
 }
