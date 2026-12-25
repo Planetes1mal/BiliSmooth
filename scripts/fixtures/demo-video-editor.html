@@ -16,7 +16,6 @@
   const ease = t => t * t * t * (t * (t * 6 - 15) + 10);
 
   function interpolate(points, time, defaults) {
-    if (!points.length) return defaults;
     if (time <= points[0].time) return { ...defaults, ...points[0] };
     const next = points.findIndex(point => point.time > time);
     if (next < 0) return { ...defaults, ...points.at(-1) };
@@ -101,7 +100,7 @@
       ctx.font = `600 ${30 * scale}px ${FONT}`; ctx.fillStyle = '#1b2230'; ctx.textBaseline = 'middle';
       const textWidth = ctx.measureText(current.text).width, icon = last ? 38 * scale : 0, gap = last ? 14 * scale : 0;
       let x = (width - textWidth - icon - gap) / 2;
-      if (last && brand) { ctx.drawImage(brand, x, captionY - icon / 2, icon, icon); x += icon + gap; }
+      if (last) { ctx.drawImage(brand, x, captionY - icon / 2, icon, icon); x += icon + gap; }
       ctx.textAlign = 'left';
       ctx.fillText(current.text, x, captionY + (1 - clamp(alpha, 0, 1)) * 6 * scale);
       ctx.restore();
@@ -137,7 +136,7 @@
    *   tracks: { [source]: { pointer: [{ time, x, y, pressed? }], camera: [{ time, scale, x, y }] } }
    * The render clock is the wall clock. Clips play from their start without seeking (recorder MP4s seek unreliably).
    */
-  window.renderDemo = async ({ sources, timeline, brandURL, lang = 'en', outputWidth = 1440, outputHeight = 900, bitrate = 2400000 }) => {
+  window.renderDemo = async ({ sources, timeline, brandURL, lang, outputWidth, outputHeight, bitrate }) => {
     document.documentElement.lang = lang;
     const mimeType = 'video/mp4;codecs=avc1.42002a';
     if (!MediaRecorder.isTypeSupported(mimeType)) throw new Error('H.264 Level 4.2 MP4 recording is required.');
@@ -145,7 +144,7 @@
     if (!Number.isFinite(duration) || duration <= 0) throw new Error('A finite, positive timeline duration is required.');
     const videos = {}, offsets = {};
     for (const source of sources) { videos[source.id] = await loadVideo(source.url); offsets[source.id] = source.offset; }
-    const brand = brandURL ? await loadImage(brandURL) : null;
+    const brand = await loadImage(brandURL);
     await document.fonts.ready;
     canvas.width = outputWidth; canvas.height = outputHeight;
     const scene = createScene({ videos, offsets, timeline, brand, width: outputWidth, height: outputHeight });
@@ -157,7 +156,7 @@
       recorder.addEventListener('stop', resolve, { once: true });
       recorder.addEventListener('error', event => reject(event.error), { once: true });
     });
-    let frames = 0, lastDraw = -Infinity, started = 0;
+    let lastDraw = -Infinity, started = 0;
     try {
       await new Promise(resolve => { recorder.addEventListener('start', resolve, { once: true }); recorder.start(); });
       track.requestFrame();
@@ -167,7 +166,7 @@
           const time = Math.min((now - started) / 1000, duration);
           for (const [id, video] of Object.entries(videos)) if (video.paused && !video.ended && time >= offsets[id]) video.play();
           if (now - lastDraw >= 1000 / FPS - 1 || time >= duration) {
-            scene.draw(time); track.requestFrame(); frames++; lastDraw = now;
+            scene.draw(time); track.requestFrame(); lastDraw = now;
           }
           if (time >= duration) resolve(); else requestAnimationFrame(tick);
         };
@@ -184,7 +183,7 @@
         reader.addEventListener('load', () => resolve(reader.result.split(',')[1]), { once: true });
         reader.readAsDataURL(blob);
       });
-      return { base64, mimeType, width: outputWidth, height: outputHeight, seconds: duration, requestedFPS: FPS, requestedFrames: frames, bytes: blob.size };
+      return { base64, width: outputWidth, height: outputHeight };
     } finally {
       if (recorder.state !== 'inactive') recorder.stop();
       stream.getTracks().forEach(item => item.stop());
