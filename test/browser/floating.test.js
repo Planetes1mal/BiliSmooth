@@ -242,7 +242,7 @@ test('unknown and blocked values show — and disable testing; Bilibili default 
 });
 
 test('the server menu writes Automatic, Bilibili default and fixed servers through the contract', async () => {
-  const { page, host } = await fixture({ state: { config: { mode: 'off' } } });
+  const { page, host } = await fixture({ state: { config: { enabled: false } } });
   await host.waitFor({ state: 'visible' });
   await page.evaluate(() => BiliSmoothFloating.open());
   const pick = async value => {
@@ -255,7 +255,7 @@ test('the server menu writes Automatic, Bilibili default and fixed servers throu
   await pick('upos-sz-mirroraliov.bilivideo.com');
   const calls = await page.evaluate(() => fixture.calls.filter(call => call.action !== 'flush'));
   assert.deepEqual(calls, [
-    { action: 'config', patch: { enabled: true, selection: 'auto', mode: 'bad-only' } },
+    { action: 'config', patch: { enabled: true, selection: 'auto' } },
     { action: 'config', patch: { enabled: false } },
     { action: 'route', host: 'upos-sz-mirroraliov.bilivideo.com' }
   ]);

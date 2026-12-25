@@ -14,9 +14,9 @@ export const floatingEntryTypes = Object.freeze(['icon', 'buffer', 'speed', 'com
 const legacyAccents = Object.freeze({ emerald: 'green', sunset: 'orange', peach: 'orange' });
 // Schema 5 marks a record written after teal stopped being the default accent (see settings-migration.js).
 export const SCHEMA_VERSION = 5;
-export const defaults = Object.freeze({ schemaVersion: SCHEMA_VERSION, enabled: true, selection: 'auto', mode: 'bad-only',
+export const defaults = Object.freeze({ schemaVersion: SCHEMA_VERSION, enabled: true, selection: 'auto',
   pcdnHost: candidatePool[0], candidatePool, customHosts: Object.freeze([]), mcdnStrategy: 'proxy-all', proxyHost: 'proxy-tf-all-ws.bilivideo.com',
-  portHeuristic: true, stallRecovery: true, startOnBest: true, rewriteAkamai: false, p2pGuard: false,
+  portHeuristic: true, stallRecovery: true, startOnBest: true, p2pGuard: false,
   lang: 'zh', accent: 'blue', theme: 'system', floatingEntryType: 'icon', showFloating: true, maxDepth: 20 });
 export const cacheKey = 'bilismooth.startup.v4';
 
@@ -47,9 +47,9 @@ function customList(list) {
 export function patch(value) {
   const raw = value && typeof value === 'object' ? value : {}, result = {};
   const input = { ...raw, accent: legacyAccents[raw.accent] || raw.accent };
-  for (const key of ['enabled', 'portHeuristic', 'stallRecovery', 'startOnBest', 'rewriteAkamai', 'p2pGuard', 'showFloating'])
+  for (const key of ['enabled', 'portHeuristic', 'stallRecovery', 'startOnBest', 'p2pGuard', 'showFloating'])
     if (typeof input[key] === 'boolean') result[key] = input[key];
-  for (const [key, values] of Object.entries({ selection: ['auto', 'fixed'], mode: ['off', 'bad-only', 'force'],
+  for (const [key, values] of Object.entries({ selection: ['auto', 'fixed'],
     mcdnStrategy: ['proxy-all', 'proxy-v1', 'replace'], lang: ['zh', 'en'], accent: accents, theme: ['system', 'light', 'dark'], floatingEntryType: floatingEntryTypes }))
     if (values.includes(input[key])) result[key] = input[key];
   if (isCdnHost(input.pcdnHost)) result.pcdnHost = cleanHost(input.pcdnHost);
@@ -64,8 +64,7 @@ export function normalize(value) {
   // A fixed route on a host that can no longer be fixed (Akamai, a shared UPOS host) becomes automatic.
   const fixedHost = cleanHost(value?.pcdnHost);
   if (value?.selection === 'fixed' && (/\.akamaized\.net$/.test(fixedHost) || uposHost.test(fixedHost) && sharedUpos(fixedHost))) result.selection = 'auto';
-  if (result.mode === 'force') result.mode = 'bad-only';
-  result.rewriteAkamai = false;
+  if (value?.mode === 'off') result.enabled = false;
   return result;
 }
 const settings = Object.freeze({ defaults, normalize, patch, candidatePool, fixedHosts, customHostsMax, accents, floatingEntryTypes, isCdnHost, cacheKey });

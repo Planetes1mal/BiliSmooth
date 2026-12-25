@@ -6,7 +6,7 @@
 import settings from '../core/settings.js';
 
 const SAVE_TIMEOUT_MS = 5000;
-const routingKeys = ['enabled', 'selection', 'mode', 'pcdnHost', 'mcdnStrategy', 'proxyHost', 'portHeuristic', 'rewriteAkamai'];
+const routingKeys = ['enabled', 'selection', 'pcdnHost', 'mcdnStrategy', 'proxyHost', 'portHeuristic'];
 const sameSetting = (a, b) => a === b || Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, index) => value === b[index]);
 
 export function createSettingsSync({ scope, wallNow, clone, log, notify, onConfig }) {

@@ -491,7 +491,7 @@ function boot(scope) {
     render();
     try {
       if (name === 'choose') {
-        if (value === 'auto' || value === 'default') runtime.setConfig(choicePatch(value, runtime.getConfig()));
+        if (value === 'auto' || value === 'default') runtime.setConfig(choicePatch(value));
         else if (!runtime.applyRoute(value)) throw new Error('invalid-route');
         await runtime.flushSettings();
       } else if (name === 'test') {

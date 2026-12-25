@@ -56,19 +56,17 @@ function describeAddress(address, config) {
     distribution: tags.has('distribution'), scheduler: tags.has('scheduler') };
 }
 function createPlanner(config) {
-  const enabled = config.enabled && config.mode !== 'off';
   function plan(address, facts) {
     const hint = address.sourceHint, source = hint && readAddress(hint.includes('://') ? hint : 'https://' + hint)?.host;
     if (source) return { url: direct(address, source), reason: 'scheduler-source' };
     if (facts.relaySource && (config.mcdnStrategy === 'proxy-all' || config.mcdnStrategy === 'proxy-v1' && address.resourceFormat))
       return { url: originFor(config.proxyHost) + '/?' + new URLSearchParams([['url', address.canonical]]), reason: 'compatibility-relay' };
-    if (facts.shared || config.selection === 'fixed' && (config.rewriteAkamai && facts.international
-      || config.mode === 'force' && (facts.distribution || facts.international))) return { url: direct(address, config.pcdnHost), reason: 'selected-route' };
+    if (facts.shared) return { url: direct(address, config.pcdnHost), reason: 'selected-route' };
     return null;
   }
   return raw => {
     const original = String(raw ?? ''), address = readAddress(raw), facts = describeAddress(address, config);
-    const planned = enabled && facts.media && !facts.live && facts.host !== config.proxyHost ? plan(address, facts) : null;
+    const planned = config.enabled && facts.media && !facts.live && facts.host !== config.proxyHost ? plan(address, facts) : null;
     return planned ? { changed: planned.url !== original, original, ...planned } : { changed: false, original, url: original };
   };
 }
@@ -99,7 +97,7 @@ function objects(input, depthLimit) {
 }
 // route(raw): the plan for one address. prepare(payload): a routed copy of a playinfo payload. describe(raw): address facts.
 export function createPolicy(value) {
-  const config = settings.normalize(value), route = createPlanner(config), active = config.enabled && config.mode !== 'off';
+  const config = settings.normalize(value), route = createPlanner(config);
   function describe(raw) { return describeAddress(readAddress(raw), config); }
   const mediaAddress = value => typeof value === 'string' && value.includes('/') && mediaText.test(value) && describe(value).media;
   function carriesMedia(input) {
@@ -109,7 +107,7 @@ export function createPolicy(value) {
   function prepare(input) {
     if (!input || typeof input !== 'object') return { value: input, changed: false, rewrites: [] };
     const rewrites = [], edits = [];
-    if (!active) return { value: input, changed: false, rewrites };
+    if (!config.enabled) return { value: input, changed: false, rewrites };
     for (const node of objects(input, config.maxDepth)) {
       for (const key of Object.keys(node)) if (typeof node[key] === 'string' && mediaText.test(node[key])) {
         const result = route(node[key]);

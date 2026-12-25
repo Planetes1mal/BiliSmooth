@@ -116,7 +116,7 @@ async function run(adaptive, directory, server, metadata, video, clusterOffset, 
     }
     await page.waitForFunction(() => window.BiliSmoothRuntime?.getState().startupReady === true, undefined, { timeout: 10000 });
     await page.evaluate(({ A, B, adaptive }) => {
-      BiliSmoothRuntime.setConfig({ enabled: adaptive, selection: 'auto', mode: 'bad-only', pcdnHost: A, stallRecovery: true });
+      BiliSmoothRuntime.setConfig({ enabled: adaptive, selection: 'auto', pcdnHost: A, stallRecovery: true });
     }, { A, B, adaptive });
     await page.click('#start');
     if (adaptive) await page.waitForFunction(() => startupFixture.state.frames >= 10 || startupFixture.state.errors.length > 0, undefined, { timeout: 18000 });

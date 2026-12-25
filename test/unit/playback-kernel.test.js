@@ -85,7 +85,7 @@ test('media observation preserves PCDN, scheduler, MCDN proxy, IP, Akamai and li
     'https://192.0.2.11/video.mp4', 'https://[2001:db8::1]/video.mp4',
     media('upos-hz-mirrorakam.akamaized.net'), 'https://live.bilivideo.com/live-bvc/live.flv?sign=PRIVATE'];
   for (const raw of urls) {
-    const h = harness({ config: { mode: 'force' } });
+    const h = harness();
     const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', raw); xhr.send();
     assert.equal(xhr.openArgs[1], core.createPolicy(h.kernel.getConfig()).route(raw).url, raw);
     const observed = h.events.filter(event => event.type === 'request'); assert.equal(observed.length, 1, raw);
@@ -315,7 +315,7 @@ test('measured routing retains healthy fragments, bounds switching and preserves
       if (scenario === 'near-two-second abort') { await h.advance(1998.9); failed.cancel(); } else failed.expire();
       const retry = open(url(D, id), range(5)); assert.equal(new URL(retry.url).hostname, scenario === 'missing runner-up' ? D : C, scenario);
       if (scenario !== 'missing runner-up') {
-        retry.expire(); h.kernel.setConfig({ mode: 'force' }); routed(D, range(5), id, D);
+        retry.expire(); routed(D, range(5), id, D);
       }
     }
   }

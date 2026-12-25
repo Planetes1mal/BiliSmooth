@@ -26,7 +26,7 @@ test('default automatic host rotation is valid but changed user preferences are 
   const rotated = { ...defaults, pcdnHost: defaults.candidatePool[1] };
   assert.equal(matchesDefaultRuntime(rotated, defaults), true);
   assert.equal(matchesDefaultRuntime({ ...rotated, selection: 'fixed' }, defaults), false);
-  assert.equal(matchesDefaultRuntime({ ...rotated, mode: 'force' }, defaults), false);
+  assert.equal(matchesDefaultRuntime({ ...rotated, mcdnStrategy: 'replace' }, defaults), false);
 });
 
 test('recorded history jump invalidates the segment while a small recovery nudge does not', () => {

@@ -12,7 +12,7 @@ const payload = (cid = '42231991605', fps = '60') => ({ data: { dash: { video: [
 const preparing = { paused: true, seeking: true, readyState: 1, currentTime: 139 };
 function harness({ initial = {}, config = {}, fps = '60', rvfc = false } = {}) {
   const pending = [], h = loadKernel({ session: true, now: 1788836240000, video: initial, rvfc,
-    config: { enabled: true, mode: 'bad-only', selection: 'auto', stallRecovery: true, ...config }, payload: payload('42231991605', fps),
+    config: { enabled: true, selection: 'auto', stallRecovery: true, ...config }, payload: payload('42231991605', fps),
     globals: { ProgressEvent: class extends Event {}, Math: Object.assign(Object.create(Math), { random: () => 0.9 }) },
     fetch: (url, init) => new Promise(resolve => pending.push({ url, init, resolve })) });
   h.pending = pending;
@@ -134,7 +134,6 @@ test('startup automatic comparison respects user pause, visibility and configura
     ['hidden document', {}, h => { h.document.hidden = true; h.document.emit('visibilitychange'); }],
     ['fixed selection', { selection: 'fixed', pcdnHost: B }, () => {}],
     ['disabled extension', { enabled: false }, () => {}],
-    ['original routing', { mode: 'off' }, () => {}],
     ['disabled automatic recovery', { stallRecovery: false }, () => {}]
   ]) {
     const h = harness({ initial: preparing, config }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');

@@ -71,10 +71,9 @@ test('a first read writes the defaults and leaves every other stored value alone
 });
 
 test('earlier accent and entry choices map to their new equivalent or reset; playback settings are untouched', () => {
-  const old = settings.normalize({ enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[2], mode: 'force', rewriteAkamai: true, theme: 'dark', accent: 'bili', floatingEntryType: 'status-logo', floatingFields: ['speed'] });
+  const old = settings.normalize({ enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[2], theme: 'dark', accent: 'bili', floatingEntryType: 'status-logo', floatingFields: ['speed'] });
   assert.equal(old.accent, 'blue'); assert.equal(old.floatingEntryType, 'icon'); assert.equal('floatingFields' in old, false);
   assert.deepEqual([old.enabled, old.selection, old.pcdnHost, old.theme], [false, 'fixed', settings.candidatePool[2], 'dark']);
-  assert.deepEqual([old.mode, old.rewriteAkamai, settings.normalize({ mode: 'off' }).mode], ['bad-only', false, 'off'], 'retired routing options reset; Bilibili default stays');
   assert.equal(settings.normalize({ accent: 'violet', floatingEntryType: 'resolution' }).accent, 'blue');
   assert.equal(settings.normalize({ accent: 'violet', floatingEntryType: 'resolution' }).floatingEntryType, 'icon');
 });
@@ -107,6 +106,18 @@ test('saved Akamai fixed routes migrate to automatic selection and cannot be sel
     assert.equal(settings.isCdnHost(host), false); assert.equal(settings.patch({ pcdnHost: host }).pcdnHost, undefined);
     assert.equal(settings.fixedHosts.includes(host), false);
   }
+});
+
+test('a 2.8.x record with mode off still means Bilibili default, and a new choice turns routing back on', async () => {
+  const current = settings.normalize({ lang: 'en' });
+  const h = extension({ [migration.key]: { ...current, mode: 'off', rewriteAkamai: true } }), { result } = await h.command('read');
+  assert.deepEqual([result.enabled, result.lang, 'mode' in result, 'rewriteAkamai' in result], [false, 'en', false, false]);
+  await h.command('patch', { theme: 'dark' });
+  assert.deepEqual([h.store[migration.key].enabled, h.store[migration.key].theme], [false, 'dark'], 'another setting keeps the choice');
+  await h.command('patch', { enabled: true, selection: 'fixed', pcdnHost: settings.candidatePool[2] });
+  const chosen = (await h.command('read')).result;
+  assert.deepEqual([chosen.enabled, chosen.selection, chosen.pcdnHost], [true, 'fixed', settings.candidatePool[2]]);
+  for (const mode of ['bad-only', 'force']) assert.equal(settings.normalize({ ...current, mode }).enabled, true, mode);
 });
 
 test('simultaneous video-tab patches serialize and preserve unrelated settings', async () => {
