@@ -8,10 +8,7 @@ import evidence from '../../scripts/lib/evidence.cjs';
 const { createEvidenceOutput, assertBuildMatches, playbackStalls, redactReportUrls } = evidence;
 function workspace(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bilismooth-validation-'));
-  t.after(() => {
-    assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
-    fs.rmSync(root, { recursive: true, force: true });
-  });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
 

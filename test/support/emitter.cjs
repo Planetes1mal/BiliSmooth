@@ -1,5 +1,5 @@
 'use strict';
-module.exports = function emitter(value = {}, { event = false, targetOnly = true } = {}) {
+module.exports = function emitter(value = {}) {
   const listeners = new Map(), capture = options => options === true || options?.capture === true;
   value.addEventListener = (type, fn, options) => {
     if (!listeners.has(type)) listeners.set(type, []);
@@ -12,14 +12,11 @@ module.exports = function emitter(value = {}, { event = false, targetOnly = true
   };
   value.emit = (type, data = {}) => {
     const rows = listeners.get(type) || [];
-    // Chromium XHR is target-only: capture does not reorder its listeners.
-    const ordered = targetOnly ? [...rows] : [...rows].sort((a, b) => Number(b.capture) - Number(a.capture));
-    for (const row of ordered) {
+    for (const row of [...rows]) {
       if (!rows.includes(row)) continue;
       if (row.once) rows.splice(rows.indexOf(row), 1);
-      row.fn(event ? { type, target: value, currentTarget: value, ...data } : data);
+      row.fn({ type, target: value, currentTarget: value, ...data });
     }
   };
-  value.count = type => listeners.get(type)?.length || 0;
   return value;
 };

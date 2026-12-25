@@ -1,14 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import settings from '../../src/core/settings.js';
 import { installControlBridge } from '../../src/page/control-bridge.js';
 function bridge() {
   const callbacks = [], responses = [], timers = [], calls = [];
   let settle, reject, persisted = Promise.resolve();
   const runtime = { getState: () => ({ version: '2.3.0' }), getDiagnostics: () => ({ events: ['retained'] }),
     setConfig: patch => calls.push(patch), flushSettings: () => persisted,
-    reload: () => true, applyRoute: host => settings.isCdnHost(host),
-    resetNetwork() {}, clearEvents() {}, clearData() {}, retry: () => false };
+    reload: () => true };
   const scope = { location: { origin: 'https://www.bilibili.com', reload: () => calls.push('reload') },
     addEventListener: (type, fn) => callbacks.push(fn), postMessage: message => responses.push(message), setTimeout: fn => timers.push(fn) };
   installControlBridge({ scope, runtime });

@@ -9,7 +9,7 @@ const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta
 const flush = async () => { for (let i = 0; i < 100; i++) await Promise.resolve(); };
 function extension(initial = {}) {
   const updates = new Set(), removals = new Set(), reloads = [], tabUpdates = [];
-  let omitTabUrl = false, autoCompleteReload = true;
+  let omitTabUrl = false;
   const completeReload = id => { viewVersion = pkg.version; for (const fn of [...updates]) fn(id, { status: 'complete' }); };
   const store = structuredClone(initial), changes = [], listeners = [], actionListeners = [], messages = [], writes = [], tabs = [];
   let failWrite = false, failRead = false, failOpen = false, viewVersion = pkg.version;
@@ -35,8 +35,8 @@ function extension(initial = {}) {
       getManifest: () => ({ version: pkg.version }),
       onMessage: { addListener: fn => listeners.push(fn) }, sendMessage: request }, action: { onClicked: { addListener: fn => actionListeners.push(fn) } },
     tabs: { onUpdated: { addListener: fn => updates.add(fn), removeListener: fn => updates.delete(fn) }, onRemoved: { addListener: fn => removals.add(fn), removeListener: fn => removals.delete(fn) },
-      reload: async id => { reloads.push(id); for (const fn of [...updates]) fn(id, { status: 'loading' }); if (autoCompleteReload) Promise.resolve().then(() => completeReload(id)); },
-      query: async () => tabs, get: async id => { const tab = { ...tabs.find(tab => tab.id === id) }; if (omitTabUrl) delete tab.url; return tab; }, create: async tab => { if (failOpen) throw Error('cannot-open'); tabs.push({ ...tab, id: tabs.length + 10, windowId: 1 }); },
+      reload: async id => { reloads.push(id); for (const fn of [...updates]) fn(id, { status: 'loading' }); },
+      get: async id => { const tab = { ...tabs.find(tab => tab.id === id) }; if (omitTabUrl) delete tab.url; return tab; }, create: async tab => { if (failOpen) throw Error('cannot-open'); tabs.push({ ...tab, id: tabs.length + 10, windowId: 1 }); },
       update: async (id, change) => { tabUpdates.push({ id, ...change }); return Object.assign(tabs.find(tab => tab.id === id), change); } },
     windows: { update: async () => {} } };
   vm.runInNewContext(fs.readFileSync(path.join(import.meta.dirname, '../../src/extension/background.js'), 'utf8'), {
@@ -57,7 +57,7 @@ function extension(initial = {}) {
   }
   const command = (action, patch) => chrome.runtime.sendMessage({ channel: 'bilismooth-settings', action, patch });
   return { store, writes, messages, content, command, tabs, actionListeners, reloads, tabUpdates, updates, removals, completeReload, sender, request, changes,
-    hideTabUrl(value) { omitTabUrl = value; }, autoCompleteReload(value) { autoCompleteReload = value; },
+    hideTabUrl(value) { omitTabUrl = value; },
     setViewVersion(value) { viewVersion = value; },
     failWrite(value) { failWrite = value; }, failRead(value) { failRead = value; }, failOpen(value) { failOpen = value; } };
 }
@@ -174,7 +174,7 @@ test('toolbar reuses one control tab and associates the explicitly invoked video
 test('legacy reload waits for the new document before selecting an explicitly invoked video', async () => {
   const h = extension();
   h.actionListeners[0]({ id: 7, url: 'https://www.bilibili.com/video/BVone' }); await flush();
-  h.tabs[0].url += '#settings'; h.setViewVersion(undefined); h.hideTabUrl(true); h.autoCompleteReload(false);
+  h.tabs[0].url += '#settings'; h.setViewVersion(undefined); h.hideTabUrl(true);
   h.actionListeners[0]({ id: 9, url: 'https://www.bilibili.com/video/BVtwo' }); await flush();
   assert.deepEqual(h.reloads, [h.tabs[0].id]);
   assert.equal(h.messages.filter(row => row.action === 'select-tab').length, 0, 'no commands reach the loading legacy document');
@@ -186,14 +186,14 @@ test('legacy reload waits for the new document before selecting an explicitly in
   assert.equal(h.tabs.length, 1); assert.equal(h.updates.size, 0); assert.equal(h.removals.size, 0);
 });
 test('floating entry opens one dashboard associated with sender tab and acknowledges real failures', async () => {
-  const h = extension({ bilismoothMotion: false }), page = h.content(); await flush();
+  const h = extension(), page = h.content(); await flush();
   page.message({ __bilismoothFloating: 'open-control', id: 'first', tabId: 999 }); await flush();
   assert.equal(h.tabs.length, 1); assert.match(h.tabs[0].url, /\?tab=27$/);
   assert.equal(page.posted.find(row => row.id === 'first').ok, true);
   h.sender.tab.id = 28; page.message({ __bilismoothFloating: 'open-control', id: 'second' }); await flush();
   assert.equal(h.tabs.length, 1); assert.equal(h.messages.find(row => row.action === 'select-tab').tabId, 28);
   assert.equal(page.posted.find(row => row.id === 'second').ok, true);
-  const failing = extension({ bilismoothMotion: false }), failedPage = failing.content(); failing.failOpen(true);
+  const failing = extension(), failedPage = failing.content(); failing.failOpen(true);
   failedPage.message({ __bilismoothFloating: 'open-control', id: 'failure' }); await flush();
   assert.equal(failedPage.posted.find(row => row.id === 'failure').ok, false); assert.equal(failing.tabs.length, 0);
 });

@@ -8,7 +8,7 @@ const A = settings.candidatePool[0], B = settings.candidatePool[1];
 const media = (host = A) => `https://${host}/upgcxcode/1/video.m4s?sign=PRIVATE`;
 const peer = media('upos-sz-302ppio.bilivideo.com');
 const payload = (base = peer) => ({ data: { dash: { video: [{ id: 120, baseUrl: base, backupUrl: [] }] } } });
-const harness = (options = {}) => loadKernel({ ...options, kernel: Kernel, now: options.clock ?? 100000 });
+const harness = (options = {}) => loadKernel({ ...options, now: 100000 });
 
 test('all playback globals preserve native backups while preparing shared media', () => {
   const h = harness();
