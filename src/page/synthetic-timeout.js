@@ -20,7 +20,7 @@ export function createSyntheticTimeouts({ scope, now, active, onSynthetic, xhr }
     const delayMs = now() - checkpoint.at;
     if (delayMs > C.SYNTHETIC_RETRY_CHECK_MS) {
       disabled = true; event('disabled', checkpoint, { reason: 'retry-not-observed-in-time', delayMs });
-    } else event('retried', checkpoint, { retryId: tx.token.id, delayMs });
+    } else event('retried', checkpoint, { retryId: tx.token?.id ?? null, delayMs });
   }
   function trigger(id) {
     const tx = [...xhr.live].find(item => item.token?.id === id);
@@ -43,7 +43,7 @@ export function createSyntheticTimeouts({ scope, now, active, onSynthetic, xhr }
     for (const name of ['ontimeout', 'onloadend']) {
       const progress = new scope.ProgressEvent(name.slice(2));
       Object.defineProperties(progress, { target: { value: target }, currentTarget: { value: target } });
-      callbacks[name]?.call(target, progress);
+      try { callbacks[name]?.call(target, progress); } catch (error) { scope.reportError(error); }
     }
     return true;
   }

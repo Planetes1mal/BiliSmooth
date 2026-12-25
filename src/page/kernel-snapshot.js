@@ -7,7 +7,8 @@ export function createSnapshots({ document, wallNow, nativeFetch, config, active
     const session = delivery.current(), row = session && ledger.retained(session.cid), epoch = ledger.epoch();
     const last = session?.lastRace?.networkEpoch === epoch ? session.lastRace : null;
     const request = session && ledger.raceableRequest(session);
-    const status = race.racing() ? 'testing' : last?.verdict === 'switched' ? 'switched' : last?.verdict === 'current-fastest' ? 'current-fastest' : last ? 'compared' : 'native';
+    const status = race.racing() ? 'testing' : last?.verdict === 'switched' ? 'switched' : last?.verdict === 'current-fastest' ? 'current-fastest'
+      : ['cancelled', 'no-completion'].includes(last?.verdict) ? 'no-result' : last ? 'compared' : 'native';
     return { status, nativeHost: session?.nativeHost || null, activeHost: session?.activeEpoch === epoch ? session.activeHost : null,
       nextTestAt: row?.nextTestAt || 0, switchLimitReached: !!row && row.switchCount >= C.MAX_SWITCHES_PER_VIDEO,
       canTest: !!(active() && config().selection === 'auto' && !document?.hidden && !race.racing() && request && !request.hiddenOverlap

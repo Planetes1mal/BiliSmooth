@@ -102,7 +102,7 @@ export function createServers(section, app) {
     const resultKey = outcome ? outcome.text : blocker || '';
     if (result.dataset.key !== resultKey) {
       result.dataset.key = resultKey;
-      result.innerHTML = outcome && outcome.key !== 'testing' ? icon('check') : '';
+      result.innerHTML = outcome && !['testing', 'none'].includes(outcome.key) ? icon('check') : '';
       result.append(resultKey);
     }
     testButton.disabled = !connected || app.busy('retry') || !!blocker; testButton.title = blocker || '';
@@ -143,7 +143,7 @@ export function createServers(section, app) {
     if (key === recordsKey) return;
     recordsKey = key;
     const join = list => list.filter(Boolean).join(app.lang === 'en' ? ', ' : '、');
-    const verdicts = { switched: 'outcomeSwitched', fragment: 'outcomeSwitched', 'current-fastest': 'outcomeFastest', 'below-margin': 'outcomeKept', 'no-completion': 'outcomeNone' };
+    const verdicts = { switched: 'outcomeSwitched', fragment: 'outcomeSwitched', 'current-fastest': 'outcomeFastest', 'below-margin': 'outcomeKept', 'no-completion': 'outcomeNone', cancelled: 'outcomeNone' };
     records.replaceChildren(...(history.length ? history.map(row => {
       const race = row.kind === 'race';
       const hostsText = race ? join([row.currentHost, ...(row.contenders || [])].map(app.name)) : `${app.name(row.fromHost) || '—'} → ${app.name(row.toHost) || '—'}`;

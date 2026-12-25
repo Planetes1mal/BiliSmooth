@@ -226,7 +226,7 @@ function boot(scope) {
     if (feedback.kind === 'test') {
       const result = testResult(view, t, value => format.serverName(value, config.lang));
       if (result?.key === 'testing') testSeen = true;
-      else if (result && testSeen) setFeedback(result.text, 'ok', 'test-done');
+      else if (testSeen) setFeedback(result?.text || '', result && result.key !== 'none' ? 'ok' : '', 'test-done');
     }
     const readFailed = view.reloadReasons?.includes('storage-read-failed');
     if (!feedback.text && readFailed) setFeedback(t('readFailedPanel'), 'error', 'read');

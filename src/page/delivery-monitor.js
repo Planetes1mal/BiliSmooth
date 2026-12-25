@@ -42,14 +42,14 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
     // move the whole video rather than one fragment.
     const stalls = countedStalls(evidence.stalls, { since: row.stallsHandledAt, now: wall }), stalled = stalls.length > 0;
     // A stall on the host a whole-video switch just moved to: that host failed, and the next race starts at once.
-    const lastSwitch = row.switches.filter(change => change.scope === 'video').at(-1);
+    const lastSwitch = session.activeEpoch === epoch && row.switches.filter(change => change.scope === 'video').at(-1);
     const regret = lastSwitch && !lastSwitch.stalledAt && stalls.find(stall => stall.host === lastSwitch.toHost
       && stall.at >= lastSwitch.at && stall.at - lastSwitch.at <= C.SWITCH_VERIFY_MS);
     if (regret) {
       lastSwitch.stalledAt = regret.at; ledger.noteStall(session.cid, lastSwitch.toHost, regret.at);
       log('switch-stalled', { host: lastSwitch.toHost, afterMs: regret.at - lastSwitch.at });
     }
-    if ((regret || lastSwitch?.stalledAt > row.stallsHandledAt || stalls.length >= C.STALL_TRIGGER_COUNT)
+    if ((regret || lastSwitch?.stalledAt > row.stallsHandledAt && wall - lastSwitch.stalledAt <= C.STALL_TRIGGER_WINDOW_MS || stalls.length >= C.STALL_TRIGGER_COUNT)
       && race.testRoutes({ trigger: 'stalls', stalled: true })) { row.stallsHandledAt = wall; return; }
     for (const request of ledger.mediaRequests.values()) {
       if (request.cid !== session.cid || request.networkEpoch !== epoch || request.mediaGeneration !== evidence.mediaGeneration

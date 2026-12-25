@@ -171,6 +171,13 @@ test('test speed, save failure and retry, opening the dashboard', async () => {
   assert.equal(await shadow(page, '#feedback'), '测速完成，腾讯云海外最快', 'a later automatic test does not replace the result');
   await mutate(page, () => { fixture.state.mediaGeneration = 2; fixture.notify(); });
   assert.equal(await shadow(page, '#feedback'), '', 'a new video clears the result');
+  for (const [status, text] of [['no-result', '没有结果'], ['native', '']]) {
+    await mutate(page, () => { fixture.state.delivery = { ...fixture.state.delivery, status: 'native', canTest: true }; fixture.notify(); BiliSmoothFloating.open(); });
+    await host.locator('#test').click(); await page.waitForTimeout(60);
+    assert.equal(await shadow(page, '#feedback'), '正在测速…');
+    await mutate(page, `fixture.state.delivery = { ...fixture.state.delivery, status: '${status}' }; fixture.notify();`);
+    assert.equal(await shadow(page, '#feedback'), text, status); assert.equal(await shadow(page, '#feedback', node => node.dataset.tone), '', status);
+  }
   await mutate(page, () => { fixture.state.reloadReasons = ['storage-read-failed']; fixture.notify(); });
   assert.equal(await shadow(page, '#feedback'), '设置还没同步，可以在仪表盘重新连接。');
   await mutate(page, () => { fixture.state.reloadReasons = []; fixture.notify(); });

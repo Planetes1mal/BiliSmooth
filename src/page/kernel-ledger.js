@@ -10,7 +10,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
   let requestSerial = 0, networkEpoch = 0, mediaGeneration;
 
   function retained(cid) {
-    // stallsHandledAt: stalls before it are already answered (by a race) or belong to an earlier video.
+    // stallsHandledAt: stalls before it are already answered (by a race) or belong to an earlier video or network.
     if (!retention.has(cid)) retention.set(cid, { switchCount: 0, nextTestAt: 0, nextAutomaticAt: 0, automaticDelayMs: 0, stallsHandledAt: wallNow(),
       raced: new Set(), fragments: new Map(), failures: [], races: [], switches: [], runnerUp: null });
     return retention.get(cid);
@@ -109,7 +109,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
   const measurementFor = (cid, host) => measurements.get(cid)?.snapshot().find(row => row.host === host);
   function resetNetwork() {
     networkEpoch++; clearMediaRequests(); measurements.clear();
-    for (const row of retention.values()) { row.fragments.clear(); row.failures = []; row.runnerUp = null; }
+    for (const row of retention.values()) { row.fragments.clear(); row.failures = []; row.runnerUp = null; row.stallsHandledAt = wallNow(); }
   }
   function markHidden() { for (const request of mediaRequests.values()) request.hiddenOverlap = true; }
   return { retained, fragmentKey, fragmentState, noteHostFailure, noteStall, beginRequest, reportTransfer, clearMediaRequests, raceableRequest,
