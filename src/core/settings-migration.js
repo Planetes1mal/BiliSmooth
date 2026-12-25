@@ -19,8 +19,7 @@ export async function read(storage) {
   const current = await storage.get(key);
   if (current[key] && typeof current[key] === 'object') {
     const stored = current[key], config = upgrade(stored, settings.normalize(stored));
-    const outdated = !(stored.schemaVersion >= settings.defaults.schemaVersion);
-    if (outdated || (stored.selection === 'fixed' && config.selection === 'auto')) await storage.set({ [key]: config });
+    if (!(stored.schemaVersion >= settings.defaults.schemaVersion)) await storage.set({ [key]: config });
     return config;
   }
   const data = await storage.get(null);

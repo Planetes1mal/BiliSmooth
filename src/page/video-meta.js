@@ -2,7 +2,7 @@
 // Titles and covers arrive independently during navigation; the previous video's metadata is
 // never shown under the new video.
 export function createVideoMeta({ scope, document }) {
-  let meta = { title: '', url: '', coverUrl: '' }, signature = '', knownTitle = '', pendingTitle = null, previousCover = '';
+  let meta = { title: '', url: '', coverUrl: '' }, knownTitle = '', pendingTitle = null, previousCover = '';
   function pageUrl() {
     try {
       const value = new URL(scope.location.href);
@@ -23,13 +23,13 @@ export function createVideoMeta({ scope, document }) {
     } catch {}
     return '';
   }
-  function refresh(player, mediaGeneration) {
+  function refresh(player) {
     const url = pageUrl();
     const title = String(document.title || '').replace(/[_\s-]*(?:哔哩哔哩[_\s-]*)?bilibili\s*$/i, '').trim().slice(0, 240);
     if (url !== meta.url) {
       const previousUrl = meta.url;
       previousCover = meta.coverUrl || previousCover;
-      meta = { title: '', url, coverUrl: '' }; signature = '';
+      meta = { title: '', url, coverUrl: '' };
       // A route can change before its title and cover. Keep the previous video's
       // metadata out of the new video's card while its DOM is still catching up.
       if (previousUrl && title === knownTitle) pendingTitle = title;
@@ -40,10 +40,8 @@ export function createVideoMeta({ scope, document }) {
     let coverUrl = coverOf(player);
     if (coverUrl === previousCover) coverUrl = '';
     else if (coverUrl) previousCover = '';
-    const next = [url, title, mediaGeneration, coverUrl].join('|');
-    if (next === signature) return;
-    meta = { title, url, coverUrl }; knownTitle = title; signature = next;
+    meta = { title, url, coverUrl }; knownTitle = title;
   }
-  function onLoadedMetadata() { pendingTitle = null; signature = ''; }
+  function onLoadedMetadata() { pendingTitle = null; }
   return { refresh, onLoadedMetadata, current: () => ({ ...meta }) };
 }

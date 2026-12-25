@@ -88,15 +88,13 @@ export function createSettingsSync({ scope, wallNow, clone, log, notify, onConfi
     startupCache(); if (!authoritative) persist({ ...settings.patch(patch), ...changed });
     notify(); return clone(config);
   }
-  // The kernel may normalize the config it was given; keep the page's copy identical.
-  function adopt(next) { config = settings.normalize({ ...config, ...settings.patch(next) }); notify(); }
   function handleMessage(data) {
     if (data?.__bilismoothConfig === 'config') { save(data.config, true); return true; }
     if (data?.__bilismoothConfig === 'storageError') { reloadReasons.add('storage-read-failed'); log('settings-read-failed'); notify(); return true; }
     if (data?.__bilismoothConfig === 'saved') { finishSave(data.id, data.ok === true, data.error); return true; }
     return false;
   }
-  return { config: () => config, save, persist, flush, adopt, handleMessage,
+  return { config: () => config, save, persist, flush, handleMessage,
     markPayloadObserved() { if (!observedPayload) deliveredRouting = Object.fromEntries(routingKeys.map(key => [key, config[key]])); observedPayload = true; },
     startupReady: () => startupReady,
     status: () => ({ ...settingsSave }), reloadReasons: () => [...reloadReasons], needsReload: () => reloadReasons.size > 0 };

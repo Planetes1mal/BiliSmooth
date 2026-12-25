@@ -35,8 +35,8 @@ export function decide(input) {
   const firstByteStuck = firstByteMs === null && requestAgeMs >= constants.STUCK_FIRST_BYTE_MS
     && bufferWallSeconds < constants.STUCK_BUFFER_SECONDS;
   const deliveryStuck = (transferMs >= constants.STUCK_TRANSFER_MIN_MS || loadedBytes >= constants.STUCK_LOADED_MIN_BYTES)
-    && goodputBps !== null && goodputBps < requiredBps * constants.STUCK_RATE_FACTOR
-    && remainingMs !== null && remainingMs > constants.STUCK_REMAINING_MIN_MS
+    && goodputBps < requiredBps * constants.STUCK_RATE_FACTOR
+    && remainingMs > constants.STUCK_REMAINING_MIN_MS
     && remainingMs > (bufferWallSeconds - constants.COMPLETION_RESERVE_SECONDS) * 1000;
   const minimumBytes = kind === 'audio' ? constants.STUCK_AUDIO_RANGE_MIN_BYTES : constants.STUCK_RANGE_MIN_BYTES;
   if (rangeBytes >= minimumBytes && (firstByteStuck || deliveryStuck)) return 'stuck';
@@ -45,7 +45,7 @@ export function decide(input) {
     && recent.goodputBps !== null && recent.goodputBps < requiredBps * constants.SHORTFALL_RATE_FACTOR
     && bufferWallSeconds < constants.SHORTFALL_BUFFER_SECONDS) return 'shortfall';
   // An average can hide a host that keeps falling behind now and then; count the fragments that did.
-  if ((recent.behind || 0) >= constants.LAG_COUNT && bufferWallSeconds < constants.SHORTFALL_BUFFER_SECONDS) return 'lagging';
+  if (recent.behind >= constants.LAG_COUNT && bufferWallSeconds < constants.SHORTFALL_BUFFER_SECONDS) return 'lagging';
   if (failedAt.filter(at => now - at <= constants.ERROR_WINDOW_MS).length >= constants.ERROR_COUNT) return 'errors';
   return null;
 }

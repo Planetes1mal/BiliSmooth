@@ -27,13 +27,9 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
   function noteHostFailure(request, host) {
     if (request.deliveryFailureRecorded) return;
     request.deliveryFailureRecorded = true;
-    const row = retained(request.cid), at = wallNow();
-    row.failures = row.failures.filter(failure => at - failure.at <= C.ERROR_WINDOW_MS);
-    row.failures.push({ host, at });
-    recordHostFailure(host, at);
+    noteFailure(request.cid, host, wallNow());
   }
-  // A host the viewer stalled on right after switching to it: a failure for this video and for regional history.
-  function noteStall(cid, host, at) {
+  function noteFailure(cid, host, at) {
     const row = retained(cid);
     row.failures = row.failures.filter(failure => at - failure.at <= C.ERROR_WINDOW_MS);
     row.failures.push({ host, at });
@@ -47,8 +43,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
     let kind = 'unknown';
     try { kind = classifyRequest?.(originalUrl, url) || kind; } catch {}
     const representation = delivery.request(originalUrl) || delivery.request(url);
-    const evidence = playbackEvidence();
-    const generation = evidence?.mediaGeneration ?? requestGeneration();
+    const generation = requestGeneration();
     if (generation !== mediaGeneration) { mediaGeneration = generation; clearMediaRequests(); }
     const request = { id: 'media-' + (++requestSerial), originalUrl: absolute(originalUrl), url: absolute(url), host: hostOf(url),
       transport, method, range, startedAt: now(), kind, networkEpoch,
@@ -112,6 +107,6 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
     for (const row of retention.values()) { row.fragments.clear(); row.failures = []; row.runnerUp = null; }
   }
   function markHidden() { for (const request of mediaRequests.values()) request.hiddenOverlap = true; }
-  return { retained, fragmentKey, fragmentState, noteHostFailure, noteStall, beginRequest, reportTransfer, clearMediaRequests, raceableRequest,
+  return { retained, fragmentKey, fragmentState, noteHostFailure, noteFailure, beginRequest, reportTransfer, clearMediaRequests, raceableRequest,
     measurementFor, measurements, mediaRequests, resetNetwork, markHidden, epoch: () => networkEpoch };
 }

@@ -44,7 +44,6 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
       case 'payload':
         sync.markPayloadObserved(); catalog.collect(event.original); catalog.collect(event.prepared);
         startup.mark('firstPlayinfoAt'); log('playinfo', { source: event.source }); return;
-      case 'config': sync.adopt(event.config); return;
       case 'request': transfers.onRequest(event); return;
       case 'progress': case 'transfer': transfers.onTransfer(event); return;
       case 'switch': if (event.scope === 'video') transfers.noteSwitch(); break;
