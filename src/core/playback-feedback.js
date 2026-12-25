@@ -8,17 +8,21 @@ function validHost(host) {
     && (settings.isCdnHost(host) || /^upos-[a-z0-9-]+\.akamaized\.net$/.test(host));
 }
 export function createHistory({ now = Date.now, random = Math.random, initial } = {}) {
-  const rows = new Map(), loadedAt = now();
+  const rows = new Map();
   const mainland = new Set(settings.candidatePool.filter(host => !/ov\./.test(host)));
   const validTime = (value, at) => Number.isSafeInteger(value) && value > 0 && value <= at;
-  if (initial?.version === 1 && Array.isArray(initial.rows)) for (const row of initial.rows.slice(0, C.HISTORY_INPUT_MAX_ROWS)) {
-    if (!row || !validHost(row.host) || rows.has(row.host)) continue;
-    const measured = Number.isFinite(row.meanBps) && row.meanBps > 0
-      && Number.isFinite(row.weight) && row.weight > 0 && validTime(row.measuredAt, loadedAt);
-    const failedAt = validTime(row.failedAt, loadedAt) ? row.failedAt : 0;
-    if (measured || failedAt) rows.set(row.host, { host: row.host, meanBps: measured ? row.meanBps : null,
-      weight: measured ? row.weight : 0, measuredAt: measured ? row.measuredAt : 0, failedAt });
+  function load(saved) {
+    const loadedAt = now(); rows.clear();
+    if (saved?.version === 1 && Array.isArray(saved.rows)) for (const row of saved.rows.slice(0, C.HISTORY_INPUT_MAX_ROWS)) {
+      if (!row || !validHost(row.host) || rows.has(row.host)) continue;
+      const measured = Number.isFinite(row.meanBps) && row.meanBps > 0
+        && Number.isFinite(row.weight) && row.weight > 0 && validTime(row.measuredAt, loadedAt);
+      const failedAt = validTime(row.failedAt, loadedAt) ? row.failedAt : 0;
+      if (measured || failedAt) rows.set(row.host, { host: row.host, meanBps: measured ? row.meanBps : null,
+        weight: measured ? row.weight : 0, measuredAt: measured ? row.measuredAt : 0, failedAt });
+    }
   }
+  load(initial);
   function entry(host) {
     let row = rows.get(host);
     if (!row) { row = { host, meanBps: null, weight: 0, measuredAt: 0, failedAt: 0 }; rows.set(host, row); }
@@ -37,16 +41,6 @@ export function createHistory({ now = Date.now, random = Math.random, initial } 
         row.weight = weight + 1; row.measuredAt = at;
       } else if (['http', 'network', 'timeout', 'incomplete-range'].includes(sample.error)) recordFailure(sample.host, at);
     }
-  }
-  function importFailures(legacy) {
-    if (legacy?.version !== 1 || !Array.isArray(legacy.rows)) return false;
-    const at = now(); let changed = false;
-    for (const row of legacy.rows.slice(0, C.HISTORY_INPUT_MAX_ROWS)) {
-      if (!row || !validHost(row.host) || !validTime(row.failedAt, at) || at - row.failedAt >= C.HISTORY_FAILURE_MS) continue;
-      const current = entry(row.host);
-      if (row.failedAt > current.failedAt) { current.failedAt = row.failedAt; changed = true; }
-    }
-    return changed;
   }
   // `favored` (the user's own hosts) wins ties, so an untested one gets measured.
   function challengers(candidates, favored = []) {
@@ -76,7 +70,7 @@ export function createHistory({ now = Date.now, random = Math.random, initial } 
     const issued = rows.get(current), issuedFailed = issued?.failedAt > 0 && at - issued.failedAt < C.HISTORY_FAILURE_MS;
     return issuedFailed || !recent(issued) || best.meanBps >= issued.meanBps * C.RACE_SPEEDUP ? best.host : null;
   }
-  return { recordRace, recordFailure, importFailures, challengers, startHost,
+  return { load, recordRace, recordFailure, challengers, startHost,
     snapshot: () => ({ version: 1, rows: [...rows.values()].map(row => ({ ...row })) }), clear: () => rows.clear() };
 }
 const feedback = Object.freeze({ createHistory });

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import feedback from '../../src/core/playback-feedback.js';
+import load from '../support/kernel-harness.js';
+import { createHistoryStore, HISTORY_PREFIX } from '../../src/page/history-store.js';
 test('regional history ranks only challengers with decay, failure tiers and independent exploration', () => {
   const A='upos-sz-mirroraliov.bilivideo.com', H='upos-tf-all-hw.bilivideo.com', C='upos-sz-mirrorcos.bilivideo.com', K='upos-hz-mirrorakam.akamaized.net';
   const race = (host, mbps) => ({ host, ok: true, bytes: mbps * 125000, elapsedMs: 1000 });
@@ -22,8 +24,7 @@ test('regional history ranks only challengers with decay, failure tiers and inde
   h.recordRace([{host:A,ok:false,error:'timeout'},{host:C,ok:false,error:'cancelled'}]);assert.deepEqual(h.challengers([A,H]),[H,A]);
   assert.equal(h.snapshot().rows.some(row=>row.host===C),false);h.recordRace([race(A,50)]);assert.deepEqual(h.challengers([A,H]),[H,A]);
   at+=3600000;assert.deepEqual(h.challengers([A,H]),[A,H]);
-  const legacy={version:1,rows:[{host:H,failedAt:at-500,stableAt:at},{host:C,failedAt:at-3600000},{host:K,failedAt:at-1000},{host:'bad.example',failedAt:at}]};
-  assert.equal(h.importFailures(legacy),true);assert.equal(h.importFailures(legacy),false);
+  h.recordFailure(H,at-500);
   const clean=feedback.createHistory({now:()=>at,initial:{version:1,rows:[...h.snapshot().rows,{host:H,meanBps:999,weight:1,measuredAt:at},
     {host:'https://bad.example/?sign=PRIVATE',failedAt:at},{host:C,meanBps:Infinity,weight:1,measuredAt:at+1,failedAt:at+1}]} });
   assert.deepEqual(clean.snapshot(),h.snapshot());assert.doesNotMatch(JSON.stringify(clean.snapshot()),/PRIVATE|https?:|stableAt/);
@@ -57,4 +58,79 @@ test('a video starts on the history host only when that history is recent, repea
   ties.recordRace([{ host: U, ok: true, bytes: 125000, elapsedMs: 1000 }, { host: B, ok: true, bytes: 1250000, elapsedMs: 1000 }]);
   assert.deepEqual(ties.challengers([B, U], [U]), [B, U], 'a measured slow user server ranks by speed');
   assert.equal(ties.snapshot().rows.some(item => item.host === U), true, 'user server history persists');
+});
+const X='upos-sz-mirrorcosov.bilivideo.com', Y='upos-sz-mirroraliov.bilivideo.com', Z='upos-tf-all-hw.bilivideo.com';
+const zone = name => ({ DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: name }) }) });
+const trusted = (host, extra = {}) => ({ host, meanBps: 40000000, weight: 2, measuredAt: 99000, failedAt: 0, ...extra });
+const text = (...rows) => JSON.stringify({ version: 1, rows });
+const sample = (host, mbps = 40) => ({ host, ok: true, bytes: mbps * 125000, elapsedMs: 1000 });
+test('open tabs share regional history: a failure or a clear in one decides where the next video starts in the other', () => {
+  const key = HISTORY_PREFIX + 'Asia/Tokyo|en-US', url = host => `https://${host}/upgcxcode/1/42-1-30080.m4s?sign=PRIVATE`;
+  const tab = store => {
+    const h = load({ kernel: true, now: 100000, store, Intl: zone('Asia/Tokyo') });
+    h.scope.__playinfo__ = { dash: { video: [{ id: 80, bandwidth: 4000000, baseUrl: url(X), backupUrl: [url(Y)] }] } };
+    return h;
+  };
+  const open = h => { const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', url(X)); xhr.setRequestHeader('Range', 'bytes=0-1048575'); xhr.send(); return xhr; };
+  const host = xhr => new URL(xhr.url).hostname, rows = store => JSON.parse(store.get(key)).rows;
+  let store = new Map([[key, text(trusted(Z))]]), first = tab(store), second = tab(store);
+  const request = open(first); assert.equal(host(request), Z); request.expire();
+  assert.equal(host(open(second)), X, 'the failure in the first tab counts in the second');
+  assert.ok(rows(store)[0].failedAt > 0);
+  store = new Map([[key, text(trusted(Z))]]); first = tab(store); second = tab(store);
+  first.kernel.resetNetwork(); assert.deepEqual(rows(store), []);
+  const issued = open(second); assert.equal(host(issued), X, 'the second tab respects the clear'); issued.expire();
+  assert.deepEqual(rows(store).map(row => row.host), [X], 'cleared rows do not come back');
+});
+test('page start neither looks up the time zone nor opens history, and opening it reports no page payload', () => {
+  const key = HISTORY_PREFIX + 'Asia/Tokyo|en-US', reads = []; let lookups = 0;
+  const url = host => `https://${host}/upgcxcode/1/42-1-30080.m4s?sign=PRIVATE`;
+  const h = load({ kernel: true, now: 100000, store: new Map([[key, text(trusted(Z))]]),
+    Intl: { DateTimeFormat: () => { lookups++; return zone('Asia/Tokyo').DateTimeFormat(); } }, storageGet: name => { reads.push(name); } });
+  h.scope.__playinfo__ = { dash: { video: [{ id: 80, bandwidth: 4000000, baseUrl: url(X), backupUrl: [] }] } };
+  assert.equal(lookups, 0); assert.deepEqual(reads, []);
+  assert.equal(new URL(h.request(url(X)).url).hostname, Z, 'stored history is used by the first video request');
+  assert.equal(lookups, 1); assert.deepEqual(reads, [key]);
+  assert.deepEqual(h.events.filter(event => event.type === 'payload').map(event => event.source), ['__playinfo__']);
+});
+test('each history change builds on the shared record, stays in its region and survives blocked storage in memory', () => {
+  const shared = new Map(), rows = name => JSON.parse(shared.get(HISTORY_PREFIX + name + '|en') || '{"rows":[]}').rows;
+  const tab = () => {
+    const storage = { length: 0, key: () => null, getItem: name => shared.get(name) ?? null, setItem: (name, value) => { shared.set(name, value); } };
+    const root = { Intl: zone('Asia/Tokyo'), navigator: { language: 'en' }, localStorage: storage, Math: { random: () => 0.9 } };
+    return { root, storage, ...createHistoryStore({ root, json: { parse: JSON.parse, stringify: JSON.stringify }, wallNow: () => 100000 }) };
+  };
+  const start = ({ history }) => history.startHost([X, Y, Z], { current: X, requiredBps: 4000000 }), blocked = () => { throw Error('blocked'); };
+  const a = tab(), b = tab();
+  a.history.recordRace([sample(Z)]); a.save(); b.history.recordRace([sample(Z)]); b.save();
+  assert.equal(rows('Asia/Tokyo')[0].weight, 2, 'both races count'); assert.equal(start(a), Z);
+  shared.set(HISTORY_PREFIX + 'Europe/Paris|en', text(trusted(Y)));
+  a.root.Intl = zone('Europe/Paris'); assert.equal(start(a), Y);
+  a.history.recordFailure(X); a.save();
+  assert.deepEqual(rows('Europe/Paris').map(row => row.host), [Y, X], 'the old region is not copied');
+  assert.deepEqual(rows('Asia/Tokyo').map(row => row.host), [Z]);
+  const write = b.storage.setItem; b.storage.setItem = blocked;
+  b.history.recordFailure(Z); b.save(); assert.equal(start(b), null, 'an unsaved failure still counts here');
+  b.storage.getItem = blocked; assert.equal(start(b), null, 'so it does while reading is blocked');
+  b.storage.getItem = name => shared.get(name) ?? null; b.storage.setItem = write;
+  b.history.recordRace([sample(Y)]); b.save();
+  assert.deepEqual(rows('Asia/Tokyo').map(row => [row.host, row.failedAt]), [[Z, 100000], [Y, 0]], 'the next save that works stores it');
+  b.storage.setItem = blocked; b.history.recordRace([sample(X)]); b.save();
+  const c = tab(); c.history.clear(); c.save(); assert.equal(start(b), null); b.storage.setItem = write;
+  b.history.recordFailure(X); b.save(); assert.deepEqual(rows('Asia/Tokyo').map(row => row.host), [X], 'a clear elsewhere wins over unsaved rows');
+});
+test('rows stay in memory when a write is dropped without an error, and a write from another tab is never taken for the own one', () => {
+  let saved = null, write = () => {};
+  const storage = { length: 0, key: () => null, getItem: () => saved, setItem: (_name, value) => write(value) };
+  const root = { Intl: zone('Asia/Tokyo'), navigator: { language: 'en' }, localStorage: storage, Math: { random: () => 0.9 } };
+  const { history, save } = createHistoryStore({ root, json: { parse: JSON.parse, stringify: JSON.stringify }, wallNow: () => 100000 });
+  const start = () => history.startHost([X, Y, Z], { current: X, requiredBps: 4000000 });
+  history.recordRace([sample(Z)]); save(); history.recordRace([sample(Z)]); save();
+  assert.equal(start(), Z, 'both dropped races still count here');
+  write = value => { saved = value; }; history.recordFailure(X); save();
+  assert.deepEqual(JSON.parse(saved).rows.map(row => [row.host, row.weight]), [[Z, 2], [X, 0]], 'the next write that lands holds them all');
+  write = () => { saved = text(trusted(Y)); }; history.recordFailure(Z); save();
+  assert.equal(start(), Y, 'the other record is read at the next use');
+  write = value => { saved = value; }; history.recordFailure(X); save();
+  assert.deepEqual(JSON.parse(saved).rows.map(row => row.host), [Y, X], 'and is not overwritten');
 });

@@ -291,13 +291,13 @@ test('protected capability slots remain inert when a later page publisher assign
 
 test('startup removes legacy ranking and feedback keys without probing or adopting their target', async () => {
   for (const age of [5 * 3600000, 6 * 3600000 + 1, 'corrupt']) {
-    const rank = 'bilismooth.routing.rank.v4.America/New_York|en-US', old = 'biliSmooth.playback-feedback.v1.America/New_York|en-US';
-    const store = new Map([[rank, JSON.stringify({ ranking: [C], at: age === 'corrupt' ? 'bad-time' : 1800000000000 - age })],
-      [old, JSON.stringify({ version: 1, rows: [{ host: A, failedAt: 1799999999000 }] })], ['unrelated', 'retained']]);
+    const rank = 'bilismooth.routing.rank.v3.America/New_York|en-US', unreleased = rank.replace('.v3.', '.v4.'), old = 'biliSmooth.playback-feedback.v1.America/New_York|en-US';
+    const store = new Map([[rank, JSON.stringify({ ranking: [C], at: age === 'corrupt' ? 'bad-time' : 1800000000000 - age })], [unreleased, '{}'],
+      [old, JSON.stringify({ version: 1, rows: [{ host: A, stableAt: 0, timeouts: [1799999999000] }] })], ['unrelated', 'retained']]);
     const h = load({ store, fetch: () => { throw Error('startup must not probe'); } });
     h.scope.__playinfo__ = payload(); await h.flush();
     assert.equal(h.calls.length, 0); assert.equal(h.config().pcdnHost, A);
-    assert.equal(store.has(rank), false); assert.equal(store.has(old), false); assert.equal(store.get('unrelated'), 'retained');
+    assert.deepEqual([rank, unreleased, old].filter(key => store.has(key)), []); assert.equal(store.get('unrelated'), 'retained');
     store.set(rank, 'new unrelated observation'); h.scope.__playinfo__ = payload(); await h.flush();
     assert.equal(store.has(rank), true, 'legacy cleanup runs at startup only'); h.api.destroy();
   }

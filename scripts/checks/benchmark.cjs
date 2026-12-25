@@ -408,7 +408,7 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
       if (ledger.stop) break;
       phase = { id: `${run.id}-${name}`, arm: spec.arm, phase: name, startedAt: new Date().toISOString(),
         historyBeforeNavigation: { profileReused: name === 'reload', routingRecordKeys: await page.evaluate(() =>
-          Object.keys(localStorage).filter(key => key.startsWith('bilismooth.routing.rank.v4.')
+          Object.keys(localStorage).filter(key => key.startsWith('bilismooth.routing.rank.')
             || key.startsWith('biliSmooth.playback-feedback.v1.') || key.startsWith('bilismooth.delivery-history.v1.'))) },
         requests: [], samples: [], mediaProperties: [], mediaErrors: [],
         dashRepresentations: [], networkBytes: 0, qualitySelection: { action: 'site-default' } };
