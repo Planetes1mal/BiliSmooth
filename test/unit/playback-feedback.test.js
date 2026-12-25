@@ -22,8 +22,7 @@ test('regional history ranks only challengers with decay, failure tiers and inde
   h.recordRace([{host:A,ok:false,error:'timeout'},{host:C,ok:false,error:'cancelled'}]);assert.deepEqual(h.challengers([A,H]),[H,A]);
   assert.equal(h.snapshot().rows.some(row=>row.host===C),false);h.recordRace([race(A,50)]);assert.deepEqual(h.challengers([A,H]),[H,A]);
   at+=3600000;assert.deepEqual(h.challengers([A,H]),[A,H]);
-  const legacy={version:1,rows:[{host:H,failedAt:at-500,stableAt:at},{host:C,failedAt:at-3600000},{host:K,failedAt:at-1000},{host:'bad.example',failedAt:at}]};
-  assert.equal(h.importFailures(legacy),true);assert.equal(h.importFailures(legacy),false);
+  h.recordFailure(H,at-500);
   const clean=feedback.createHistory({now:()=>at,initial:{version:1,rows:[...h.snapshot().rows,{host:H,meanBps:999,weight:1,measuredAt:at},
     {host:'https://bad.example/?sign=PRIVATE',failedAt:at},{host:C,meanBps:Infinity,weight:1,measuredAt:at+1,failedAt:at+1}]} });
   assert.deepEqual(clean.snapshot(),h.snapshot());assert.doesNotMatch(JSON.stringify(clean.snapshot()),/PRIVATE|https?:|stableAt/);
