@@ -4,11 +4,12 @@
 // stall episodes, speed meter and video metadata; never touches the network.
 import { create as createFrameMonitor } from './frame-monitor.js';
 
+const HEALTHY_FRAME_SAMPLE_MS = 250;
 const playerEvents = ['waiting', 'stalled', 'play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'loadedmetadata', 'loadeddata', 'ratechange', 'emptied', 'error'];
 
 export function createPlayerObserver({ scope, document, now, wallNow, catalog, startup, episodes, speed, meta, transfers, log, notify }) {
   const frames = createFrameMonitor();
-  let player = null, listeners = [], frameCallback = null, waiting = false, suspended = false;
+  let player = null, listeners = [], frameCallback = null, frameTimer = null, waiting = false, suspended = false;
   let lastPosition = null, lastMovedAt = now(), graceUntil = 0, mediaGeneration = 0;
   let current = { present: false, playback: 'idle', frameHealth: { state: 'unknown' } }, availability = null;
   let sampledAt = null, observedAt = 0;
@@ -24,7 +25,7 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
     return !player ? 0 : Number.isFinite(rate) && rate > 0 ? buffer / rate : null;
   }
   const active = () => !!player && !player.paused && !player.ended && !player.seeking && !document.hidden && !suspended;
-  function cancelFrames() { if (frameCallback !== null) { player?.cancelVideoFrameCallback?.(frameCallback); frameCallback = null; } }
+  function cancelFrames() { scope.clearTimeout(frameTimer); if (frameCallback !== null) { player?.cancelVideoFrameCallback?.(frameCallback); frameCallback = null; } }
   function resetFrames() { cancelFrames(); frames.reset(now()); sampledAt = null; }
   function needsFrameCallback() {
     return active() || !!player && !player.ended && !player.error && !document.hidden && !suspended &&
@@ -32,6 +33,7 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
   }
   function measureFrames() {
     if (!needsFrameCallback() || frameCallback !== null || !player.requestVideoFrameCallback) return;
+    scope.clearTimeout(frameTimer);
     const video = player, generation = mediaGeneration;
     frameCallback = video.requestVideoFrameCallback((at, metadata) => {
       if (player !== video || generation !== mediaGeneration) return;
@@ -41,7 +43,8 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
       // rVFC's rendering-step timestamp can precede a sample that ran before this queued callback.
       // Feed one observation clock to the frame monitor; otherwise a ~1 ms apparent rewind destroys a baseline.
       if (active()) frames.frame({ now: now(), presentedFrames: metadata?.presentedFrames, mediaTime: metadata?.mediaTime });
-      measureFrames();
+      if (frames.steady()) frameTimer = scope.setTimeout(measureFrames, HEALTHY_FRAME_SAMPLE_MS);
+      else measureFrames();
     });
   }
   function choosePlayer() {
