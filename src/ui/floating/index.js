@@ -220,7 +220,6 @@ function boot(scope) {
     $('collapse').setAttribute('aria-label', t('collapse')); $('collapse').title = t('collapse');
     $('panel').setAttribute('aria-label', t('panelLabel'));
     $('grip').title = t('moveHint');
-    for (const node of shadow.querySelectorAll('[data-corner]')) node.setAttribute('aria-current', String(!anchor && node.dataset.corner === preference));
 
     // Feedback: an action's result, the speed test the user started, or a settings read failure. A test result is
     // taken only after that test was seen running, then kept as it is, so a later automatic test never shows as it.
@@ -363,6 +362,7 @@ function boot(scope) {
     if (chosen) {
       if (!anchor) settle = { until: scope.performance.now() + SETTLE_MS, x: scope.scrollX, y: scope.scrollY };
       at = chooseCorner(width, height, bounds);
+      snapped = { x: at.xSide, y: at.ySide };
     }
     showAt(at);
     captureAnchor(at, chosen, bounds);
@@ -445,6 +445,7 @@ function boot(scope) {
     menu = name;
     const node = name === 'server' ? $('server-menu') : $('more-menu'), trigger = name === 'server' ? $('server') : $('more');
     if (name === 'server') renderMenu(serverChoice(view.config));
+    else for (const item of node.querySelectorAll('[data-corner]')) item.setAttribute('aria-current', String(item.dataset.corner.toLowerCase() === snapped.y + snapped.x));
     node.hidden = false;
     if (name === 'server') placeServerMenu(node);
     trigger.setAttribute('aria-expanded', 'true');
@@ -470,16 +471,15 @@ function boot(scope) {
     if (focusTrigger) trigger.focus({ preventScroll: true });
   }
   function moveToCorner(name) {
+    if (drag) finishDrag(null, true);
     stopPositionAnimation(false);
     preference = name === 'reset' ? 'bottomRight' : name;
     anchor = null;
     snapped = { x: null, y: null };
     lastPlacement = null;
-    closeMenu();
     place(true);
     settle = null;
     persistPlacement();
-    if (!host.hidden) $('more').focus({ preventScroll: true });
   }
 
   // ——— Actions ———
@@ -573,14 +573,12 @@ function boot(scope) {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return;
     event.preventDefault();
     clearHover();
+    if (event.key === 'Home') { moveToCorner('reset'); return; }
     stopPositionAnimation(true);
-    if (event.key === 'Home') { anchor = null; snapped = { x: null, y: null }; preference = 'bottomRight'; lastPlacement = null; place(true); settle = null; }
-    else {
-      const rect = host.getBoundingClientRect(), step = event.shiftKey ? 32 : 8;
-      moveTo({ x: rect.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0), y: rect.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0) });
-      captureAnchor(host.getBoundingClientRect(), true);
-      settle = null;
-    }
+    const rect = host.getBoundingClientRect(), step = event.shiftKey ? 32 : 8;
+    moveTo({ x: rect.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0), y: rect.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0) });
+    captureAnchor(host.getBoundingClientRect(), true);
+    settle = null;
     persistPlacement();
   }
 
@@ -613,7 +611,7 @@ function boot(scope) {
     listen($('more-menu'), 'click', event => {
       const target = event.target.closest('[data-corner],[data-action]');
       if (!target) return;
-      if (target.dataset.corner) moveToCorner(target.dataset.corner);
+      if (target.dataset.corner) { closeMenu(); moveToCorner(target.dataset.corner); if (!host.hidden) $('more').focus({ preventScroll: true }); }
       else { closeMenu(true); void act(target.dataset.action); }
     });
     for (const list of [$('server-menu'), $('more-menu')]) listen(list, 'keydown', event => {
@@ -707,16 +705,7 @@ function boot(scope) {
   }
 
   const api = {
-    resetPosition() {
-      if (drag) finishDrag(null, true);
-      stopPositionAnimation(false);
-      hideSnapHint();
-      anchor = null; snapped = { x: null, y: null }; preference = 'bottomRight'; lastPlacement = null;
-      persistPlacement();
-      if (mounted) place(true);
-      settle = null;
-      return true;
-    },
+    resetPosition() { moveToCorner('reset'); return true; },
     open() { syncLifecycle(); if (mounted) { place(true); if (!host.hidden) setPhase('panel', { focus: true }); } },
     collapse() { setPhase(phase === 'panel' ? 'preview' : 'edge', { focus: true }); },
     refresh() { syncLifecycle(); queueRender(); queueLayout(); },
