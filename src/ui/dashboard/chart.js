@@ -80,7 +80,6 @@ export function createChart(svg, { fill = false, dot = true, motion = () => fals
   const group = document.createElementNS(ns, 'g');
   const make = (name, className) => { const node = document.createElementNS(ns, name); node.setAttribute('class', className); group.append(node); return node; };
   const area = fill ? make('path', 'area') : null, gap = make('path', 'gap'), line = make('path', 'line'), end = dot ? make('circle', 'end') : null;
-  gap.setAttribute('vector-effect', 'non-scaling-stroke'); line.setAttribute('vector-effect', 'non-scaling-stroke');
   end?.setAttribute('r', '3.5');
   svg.append(group);
   let values = [], anchor = null, sliding = null, width = 0, height = 0, max = CEILING;
