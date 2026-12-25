@@ -20,8 +20,7 @@ export function projectPlayback(view, connected = true, now = Date.now()) {
   return health.state === 'healthy' && fresh && !view.hidden && (!finite(health.ageMs) || health.ageMs <= Math.min(3000, health.thresholdMs || 3000)) ? 'smooth' : 'playing';
 }
 
-// Routing is active only when enabled and mode is not 'off' (routing-policy.js).
-export const routingActive = config => !!config && config.enabled !== false && config.mode !== 'off';
+export const routingActive = config => !!config && config.enabled !== false;
 
 // The server choice as one value: 'auto', 'default' (Bilibili default) or a fixed host.
 export function serverChoice(config) {
@@ -29,10 +28,9 @@ export function serverChoice(config) {
   return config.selection === 'fixed' ? config.pcdnHost : 'auto';
 }
 // The settings patch for a choice. With a video tab, a fixed host goes through runtime.applyRoute instead.
-export function choicePatch(choice, config) {
+export function choicePatch(choice) {
   if (choice === 'default') return { enabled: false };
-  const mode = config.mode === 'off' ? 'bad-only' : config.mode;
-  return choice === 'auto' ? { enabled: true, selection: 'auto', mode } : { enabled: true, selection: 'fixed', pcdnHost: choice, mode };
+  return choice === 'auto' ? { enabled: true, selection: 'auto' } : { enabled: true, selection: 'fixed', pcdnHost: choice };
 }
 
 // Headline keys for the state banner, with a detail only where the headline cannot say why (availability).

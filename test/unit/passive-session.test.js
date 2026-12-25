@@ -134,9 +134,9 @@ test('late authoritative changes flag delivered manifests for refresh and preser
   assert.equal(state.config.enabled, false); assert.equal(state.config.theme, 'dark'); assert.equal(state.config.mcdnStrategy, 'proxy-v1');
   assert.ok(state.reloadReasons.includes('startup-config'));
 });
-test('fixed route preserves mode and exposes a storage acknowledgement', async () => {
-  const h = harness({ noPlayer: true }); h.message({ __bilismoothConfig: 'config', config: {} });
-  assert.equal(h.api.applyRoute(B), true); assert.equal(h.api.getConfig().selection, 'fixed'); assert.equal(h.api.getConfig().mode, 'bad-only');
+test('a fixed route turns routing on and exposes a storage acknowledgement', async () => {
+  const h = harness({ noPlayer: true }); h.message({ __bilismoothConfig: 'config', config: { enabled: false } });
+  assert.equal(h.api.applyRoute(B), true); assert.equal(h.api.getConfig().selection, 'fixed'); assert.equal(h.api.getConfig().enabled, true);
   assert.equal(h.api.applyRoute('attacker.example'), false);
   const message = h.messages.filter(row => row.id).at(-1);
   h.message({ __bilismoothConfig: 'saved', id: 'unrelated', ok: true }); assert.equal(h.reloads(), 0);
@@ -287,7 +287,7 @@ test('absence of an initial compositor baseline remains unknown and is not a fro
   assert.equal(h.api.getState().counters.frameStalls, 0);
 });
 test('control whitelist carries settings only after successful persistence', async () => {
-  const h = harness(); h.message({ __biliSmooth: 'request', id: 'advanced', action: 'config', patch: { mcdnStrategy: 'replace', p2pGuard: true, portHeuristic: false, rewriteAkamai: true, lang: 'en', accent: 'teal' } });
+  const h = harness(); h.message({ __biliSmooth: 'request', id: 'advanced', action: 'config', patch: { mcdnStrategy: 'replace', p2pGuard: true, portHeuristic: false, lang: 'en', accent: 'teal' } });
   assert.equal(h.messages.some(row => row.id === 'advanced'), false);
   const save = h.messages.find(row => row.__bilismoothConfig === 'save');
   h.message({ __bilismoothConfig: 'saved', id: save.id, ok: true });
@@ -303,11 +303,11 @@ test('ordinary saves have unique acknowledgements, preserve patches and flush th
   const first = h.messages.filter(row => row.__bilismoothConfig === 'save').at(-1);
   let settled = false;
   const pending = h.api.flushSettings().finally(() => { settled = true; });
-  h.api.setConfig({ mode: 'force' });
+  h.api.setConfig({ mcdnStrategy: 'replace' });
   const second = h.messages.filter(row => row.__bilismoothConfig === 'save').at(-1);
   assert.notEqual(first.id, second.id);
   assert.deepEqual(first.patch, { theme: 'dark' });
-  assert.deepEqual(second.patch, { theme: 'dark', mode: 'force' });
+  assert.deepEqual(second.patch, { theme: 'dark', mcdnStrategy: 'replace' });
   h.message({ __bilismoothConfig: 'config', config: { theme: 'light', lang: 'en' } });
   assert.equal(h.api.getConfig().theme, 'dark'); assert.equal(h.api.getConfig().lang, 'en');
   h.message({ __bilismoothConfig: 'saved', id: first.id, ok: true });

@@ -74,7 +74,7 @@ test('a server measured only by a speed test shows its newest video sample of th
 });
 
 test('a disabled speed test names its real reason in both languages', () => {
-  const view = extra => ({ config: { enabled: true, selection: 'auto', mode: 'bad-only' }, hidden: false,
+  const view = extra => ({ config: { enabled: true, selection: 'auto' }, hidden: false,
     delivery: { status: 'native', canTest: false, nextTestAt: 0 }, ...extra });
   const reasons = extra => ['zh', 'en'].map(lang => testBlocker(view(extra), translator(lang), 1000));
   assert.deepEqual(reasons({}), ['暂时没有可测的片段', 'No segment to test right now']);
@@ -88,7 +88,7 @@ test('a disabled speed test names its real reason in both languages', () => {
 
 test('both UIs name the used-up switches from the state the kernel gives them', async () => {
   const media = `https://${host}/upgcxcode/1/42231991605-1-30080.m4s`, backup = media.replace(host, 'upos-sz-mirroraliov.bilivideo.com');
-  const h = loadKernel({ session: true, config: { enabled: true, mode: 'bad-only', selection: 'auto' },
+  const h = loadKernel({ session: true, config: { enabled: true, selection: 'auto' },
     payload: { data: { dash: { video: [{ id: 80, bandwidth: 9e6, baseUrl: media, backupUrl: [backup] }], audio: [] } } },
     fetch: async (url, init) => {
       const [start, end] = init.headers.Range.slice(6).split('-').map(Number);

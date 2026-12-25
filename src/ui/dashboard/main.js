@@ -44,7 +44,7 @@ const app = {
 // ---------- saving ----------
 function save(patch, { action = 'config', done = 'saved' } = {}) {
   const id = ++serial;
-  pending.set(id, action === 'applyRoute' ? choicePatch(patch.host, app.config) : settings.patch(patch));
+  pending.set(id, action === 'applyRoute' ? choicePatch(patch.host) : settings.patch(patch));
   failedEdit = null; queueRender();
   const run = queue.then(async () => {
     try { await conn.command(action, patch); toast(t(done), 'ok'); return true; }
@@ -56,7 +56,7 @@ function save(patch, { action = 'config', done = 'saved' } = {}) {
 }
 // Automatic, Bilibili default or a fixed host (docs: server choice semantics).
 function choose(choice) {
-  if (choice === 'auto' || choice === 'default') return save(choicePatch(choice, app.config));
+  if (choice === 'auto' || choice === 'default') return save(choicePatch(choice));
   if (settings.isCdnHost(choice)) return save({ host: choice }, { action: 'applyRoute' });
 }
 // A user's server joins the saved list and automatic racing; the current choice stays. 'full' when the list is full.

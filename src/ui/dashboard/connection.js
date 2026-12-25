@@ -101,7 +101,7 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
       // Only a reply from the video tab is its state; the background's reply to a patch carries only the config.
       let result, fromTab = false;
       if ((action === 'config' || action === 'applyRoute') && !connected()) {
-        result = await patchGlobal(action === 'applyRoute' ? choicePatch(patch?.host, state.config) : patch);
+        result = await patchGlobal(action === 'applyRoute' ? choicePatch(patch?.host) : patch);
       } else { result = await request(action, patch); fromTab = true; }
       if (token !== generation) throw Error('selection-changed');
       if (fromTab && action !== 'diagnostics' && connected() && sequence >= applied) { applied = sequence; state.snapshot = result; adopt(result.config); }

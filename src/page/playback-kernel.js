@@ -25,7 +25,7 @@ export function createKernel(options = {}) {
   const initialGuard = config.p2pGuard;
   const state = { rewriteCount: 0, lastMediaHost: null, needReload: false };
   const delivery = createDeliverySession({ pool: () => [...config.candidatePool, ...config.customHosts] }), syntheticHistory = new Map();
-  const active = () => config.enabled && config.mode !== 'off';
+  const active = () => config.enabled;
   function emit(event) { try { options.onEvent?.({ at: wallNow(), ...event }); } catch {} }
   const log = (type, details = {}) => emit({ type, ...details });
   function playbackEvidence() {

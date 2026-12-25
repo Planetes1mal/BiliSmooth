@@ -83,8 +83,8 @@ async function open(browser, { scenario = 'live', theme = 'light', lang = 'zh', 
     const type = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png' }[path.extname(file)];
     try { return route.fulfill({ body: await fs.readFile(file), contentType: type || 'application/octet-stream' }); } catch { return route.fulfill({ status: 404, body: '' }); }
   });
-  const config = { enabled: true, selection: 'auto', mode: 'bad-only', pcdnHost: HOSTS[0], mcdnStrategy: 'proxy-all', portHeuristic: true, stallRecovery: true,
-    rewriteAkamai: false, p2pGuard: false, lang, accent: 'blue', theme, floatingEntryType: 'icon' };
+  const config = { enabled: true, selection: 'auto', pcdnHost: HOSTS[0], mcdnStrategy: 'proxy-all', portHeuristic: true, stallRecovery: true,
+    p2pGuard: false, lang, accent: 'blue', theme, floatingEntryType: 'icon' };
   await context.addInitScript(installStub, { version, hosts: HOSTS, scenario, config });
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));

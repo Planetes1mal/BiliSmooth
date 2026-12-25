@@ -12,8 +12,8 @@ const dist = path.join(root, 'dist/extension');
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const origin = 'http://bilismooth-dashboard.test';
 const [cos, ali, hw] = ['upos-sz-mirrorcosov', 'upos-sz-mirroraliov', 'upos-sz-mirrorhwov'].map(name => name + '.bilivideo.com');
-const config = { enabled: true, selection: 'auto', mode: 'bad-only', pcdnHost: cos, mcdnStrategy: 'proxy-all', portHeuristic: true, stallRecovery: true,
-  rewriteAkamai: false, p2pGuard: false, lang: 'zh', accent: 'blue', theme: 'light', floatingEntryType: 'icon' };
+const config = { enabled: true, selection: 'auto', pcdnHost: cos, mcdnStrategy: 'proxy-all', portHeuristic: true, stallRecovery: true,
+  p2pGuard: false, lang: 'zh', accent: 'blue', theme: 'light', floatingEntryType: 'icon' };
 const playing = { present: true, playback: 'playing', frameHealth: { state: 'healthy', ageMs: 16 } };
 const state = { status: 'smooth', startupReady: true, hidden: false, availability: null, settingsSave: { status: 'saved' }, needReload: false, reloadReasons: [],
   media: playing, rate: 1, buffer: 30, bufferWallSeconds: 30, actualHost: cos, requestedHost: cos, lastMbps: 40, allowedHosts: [cos, ali, hw],
@@ -92,7 +92,7 @@ test('server choices send the documented patch or command', async t => {
   const calls = await waitSent(page, 3, 'config', 'applyRoute');
   assert.deepEqual(calls.map(({ action, patch }) => ({ action, patch })), [
     { action: 'config', patch: { enabled: false } },
-    { action: 'config', patch: { enabled: true, selection: 'auto', mode: 'bad-only' } },
+    { action: 'config', patch: { enabled: true, selection: 'auto' } },
     { action: 'applyRoute', patch: { host: hw } }]);
   await page.locator(`label.ropt[data-choice="auto"]`).click();
   // A server the user adds is validated, then joins the saved list without changing the choice.

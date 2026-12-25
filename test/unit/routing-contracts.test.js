@@ -162,7 +162,7 @@ test('preparation never copies or edits a payload it leaves alone, and changed p
   const frozen = value => { for (const child of Object.values(value)) if (child && typeof child === 'object') frozen(child); return Object.freeze(value); };
   let reads = 0;
   const nested = levels => levels ? { child: nested(levels - 1) } : { get title() { reads++; return 'read'; } };
-  for (const [config, levels] of [[{}, 25], [{ enabled: false }, 0], [{ mode: 'off' }, 0]]) {
+  for (const [config, levels] of [[{}, 25], [{ enabled: false }, 0]]) {
     const state = frozen({ videoData: { title: 'mp4 or m4s?', desc: 'line one\nline two', pic: 'https://i0.hdslb.com/bfs/a.jpg' }, sections: [nested(levels)] });
     reads = 0; const result = policy.createPolicy(config).prepare(state);
     assert.equal(result.value, state); assert.equal(result.changed, false); assert.deepEqual(result.rewrites, []);

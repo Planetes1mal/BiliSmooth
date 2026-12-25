@@ -75,7 +75,7 @@ export function createRuntimeContract({ version, document, now, wallNow, setting
     setConfig: patch => sync.save(patch), flushSettings: () => sync.flush(),
     applyRoute(host) {
       if (!settings.isCdnHost(host)) return false;
-      sync.save({ enabled: true, selection: 'fixed', pcdnHost: host, mode: sync.config().mode === 'off' ? 'bad-only' : sync.config().mode }); return true;
+      sync.save({ enabled: true, selection: 'fixed', pcdnHost: host }); return true;
     },
     retry() { observer.refresh(); if (observer.availability()) return false; const result = kernel.retry(); notify(); return result !== false; },
     resetNetwork: actions.resetNetwork, reload() { sync.persist(); return true; },

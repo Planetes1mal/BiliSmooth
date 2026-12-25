@@ -190,7 +190,7 @@ async function qualityFixture(context) {
     check('returning from the full dashboard preserves routing and healthy real frames', foreground.session.config.pcdnHost === B && foreground.session.status === 'smooth', foreground);
     await dashboard.close();
 
-    await page.evaluate(() => BiliSmoothRuntime.setConfig({ selection: 'auto', mode: 'bad-only' }));
+    await page.evaluate(() => BiliSmoothRuntime.setConfig({ selection: 'auto' }));
     // "Reset network records" starts no probe: a non-Range media request after the reset would be one.
     const beforeReset = network.length; await page.evaluate(() => BiliSmoothRuntime.resetNetwork()); await delay(600);
     const probes = network.slice(beforeReset).filter(row => !row.range);
