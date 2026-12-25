@@ -293,6 +293,58 @@ test('measured routing retains healthy fragments, bounds switching and preserves
   }
 });
 
+test('a fixed server carries ordinary requests and hands a failed Range, then the video, back to the issued servers', async () => {
+  const C = settings.candidatePool[2], akamai = 'upos-hz-mirrorakam.akamaized.net', cid = '42231991605';
+  const url = (host = A, id = '30080', video = cid) => `https://${host}/upgcxcode/1/${video}-1-${id}.m4s?sign=${host === akamai ? 'AKAMAI' : 'UPOS'}`;
+  const range = index => `bytes=${index * 1048576}-${(index + 1) * 1048576 - 1}`;
+  const manifest = () => ({ dash: { video: [{ id: 80, bandwidth: 4000000, baseUrl: url(akamai), backupUrl: [url(A)] }],
+    audio: [{ id: 30280, bandwidth: 128000, baseUrl: url(A, '30280'), backupUrl: [url(C, '30280')] }] } });
+  const start = (config = {}) => {
+    const h = harness({ config: { selection: 'fixed', pcdnHost: B, ...config } });
+    h.scope.__playinfo__ = manifest();
+    h.open = (address, requestedRange) => {
+      const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', address); xhr.setRequestHeader('Range', requestedRange); xhr.send(); return xhr;
+    };
+    h.host = (address, requestedRange) => { const xhr = h.open(address, requestedRange); xhr.cancel(); return new URL(xhr.url).hostname; };
+    h.reports = () => h.events.filter(event => event.type === 'fixed-unavailable').map(event => event.host);
+    return h;
+  };
+
+  const h = start();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.scope.__playinfo__)), manifest(), 'the player keeps the issued addresses and their order');
+  assert.equal(h.open(url(akamai), range(0)).url, url(A).replace(A, B), 'an Akamai address uses the signature issued for UPOS');
+  assert.equal(h.host(url(A), range(0)), B);
+  assert.equal(h.host(url(A, '30280'), 'bytes=0-999'), B, 'audio');
+  assert.equal(h.host(url(A, '30080', '999'), range(0)), B, 'a video whose playinfo was not seen');
+  assert.equal(h.kernel.getState().session.startHost, null);
+  h.kernel.setConfig({ pcdnHost: C });
+  assert.equal(h.host(url(A), range(1)), C, 'another choice applies to the next request');
+  h.kernel.setConfig({ selection: 'auto' });
+  assert.equal(h.host(url(A), range(2)), A);
+  h.kernel.setConfig({ selection: 'fixed', enabled: false });
+  assert.equal(h.host(url(A), range(3)), A);
+
+  const failing = start();
+  failing.open(url(A), range(0)).expire();
+  assert.equal(failing.host(url(A), range(0)), A, 'the failed Range is retried on the issued server');
+  assert.equal(failing.host(url(A), range(1)), B, 'one failure keeps the choice');
+  assert.deepEqual(failing.reports(), []);
+  failing.open(url(A), range(1)).complete(0, 503);
+  for (const [address, requestedRange] of [[url(A), range(2)], [url(A), range(3)], [url(A, '30280'), 'bytes=0-999']])
+    assert.equal(failing.host(address, requestedRange), A, 'a second failure returns the whole video');
+  assert.deepEqual(failing.reports(), [B], 'reported once');
+  assert.equal(failing.calls.length, 0, 'no speed test runs');
+  failing.kernel.setConfig({ theme: 'dark' });
+  assert.equal(failing.host(url(A), range(4)), A, 'an unrelated setting does not retry the server');
+  failing.kernel.setConfig({ selection: 'auto' }); failing.kernel.setConfig({ selection: 'fixed' });
+  assert.equal(failing.host(url(A), range(0)), B, 'choosing the server again retries it');
+  failing.open(url(A), range(5)).expire(); failing.open(url(A), range(6)).expire();
+  assert.equal(failing.host(url(A), range(7)), A);
+  assert.deepEqual(failing.reports(), [B, B]);
+  failing.kernel.resetNetwork();
+  assert.equal(failing.host(url(A), range(7)), B, 'Clear speed data retries it');
+});
+
 test('recorded burst-and-stall fragments constrain the current host race estimate', async () => {
   const akamai = 'upos-hz-mirrorakam.akamaized.net', pending = [];
   const issued = media(akamai).replace('video.m4s', '42573040983-1-30112.m4s');
@@ -330,7 +382,6 @@ test('automatic playback starts on a trusted history host without probing and re
     ['user server', { customHosts: [U] }, [trusted(U), { ...trusted(B), meanBps: 20000000 }], U],
     ['built-in server', {}, [trusted(C)], C],
     ['switch off', { customHosts: [U], startOnBest: false }, [trusted(U)], A],
-    ['fixed server', { selection: 'fixed', pcdnHost: B, customHosts: [U] }, [trusted(U)], A],
     ['server no longer listed', {}, [trusted(U)], A],
     ['one sample only', { customHosts: [U] }, [{ ...trusted(U), weight: 1 }], A]
   ]) {

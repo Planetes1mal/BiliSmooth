@@ -53,12 +53,11 @@ export function createSettings(stack, app) {
   const appearance = card('appearance', h('div.rows', line('theme', theme.node), line('accent', accents), line('language', language.node), line('animations', motion)));
 
   const mcdn = segmented([['proxy-all', 'relayAll'], ['proxy-v1', 'byFormat'], ['replace', 'swapHost']], save('mcdnStrategy'), 'mcdn');
-  const ports = toggle('ports', save('portHeuristic')), akamai = toggle('akamai', save('rewriteAkamai')), p2p = toggle('p2p', save('p2pGuard'));
-  const akamaiRow = line('akamai', akamai, 'fixedOnly');
+  const ports = toggle('ports', save('portHeuristic')), p2p = toggle('p2p', save('p2pGuard'));
   const summary = h('summary', h('h2', T('advanced'), ' ', h('span.muted', { 'data-t': 'compatibility' })));
   summary.insertAdjacentHTML('beforeend', icon('down', 'ic chevron'));
   const advanced = h('details.card.advanced', { open: true }, summary,
-    h('div.rows', line('mcdn', mcdn.node), line('ports', ports), akamaiRow, line('p2p', p2p, 'afterReload')));
+    h('div.rows', line('mcdn', mcdn.node), line('ports', ports), line('p2p', p2p, 'afterReload')));
 
   const restore = h('button.btn.danger', { type: 'button', 'data-t': 'restoreDefaults', onclick: restoreDefaults });
   const reset = h('section.card.reset-card', h('div', h('b', { 'data-t': 'restoreDefaults' }), h('p', { 'data-t': 'restoreDetail' })), restore);
@@ -122,9 +121,7 @@ export function createSettings(stack, app) {
     language.set(config.lang === 'en' ? 'en' : 'zh');
     motion.checked = app.motion;
     mcdn.set(config.mcdnStrategy);
-    ports.checked = !!config.portHeuristic; akamai.checked = !!config.rewriteAkamai; p2p.checked = !!config.p2pGuard;
-    const choice = serverChoice(config);
-    akamaiRow.classList.toggle('off', choice === 'auto' || choice === 'default');
+    ports.checked = !!config.portHeuristic; p2p.checked = !!config.p2pGuard;
   }
   return { render, translate() { for (const item of tiles) item.pill.dataset.key = ''; } };
 }

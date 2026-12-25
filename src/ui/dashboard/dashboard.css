@@ -213,7 +213,6 @@ svg.chart .end { fill: var(--accent-strong); stroke: var(--surface); stroke-widt
 .serving::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok-dot); }
 .addrow { display: flex; align-items: center; gap: 10px; padding: 12px 14px 6px; }
 .addrow .input { flex: 1; }
-.when { padding: 4px 14px 0; }
 .list-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 10px 14px 0; }
 .records { display: grid; }
 .rec { display: grid; grid-template-columns: 68px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 9px 0; }

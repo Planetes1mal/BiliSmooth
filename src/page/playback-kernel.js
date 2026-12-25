@@ -75,6 +75,7 @@ export function createKernel(options = {}) {
   function setConfig(next) {
     const before = config; config = settings.normalize({ ...config, ...next }); policy = createPolicy(config);
     if (before.enabled !== config.enabled || config.p2pGuard !== initialGuard) state.needReload = true;
+    if (config.selection === 'fixed' && (before.selection !== 'fixed' || before.pcdnHost !== config.pcdnHost)) router.retryFixed();
     if (!active() || config.selection !== 'auto' || !config.stallRecovery) race.stop();
     emit({ type: 'config', config: plainCopy(config) }); return plainCopy(config);
   }

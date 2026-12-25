@@ -53,5 +53,7 @@ test('a slow download keeps a digit, 1000 KB/s reads in MB/s, offline has its ow
   assert.deepEqual([megabytes(0.0004).value, megabytes(0.00001).value, megabytes(0.9996).unit, megabytes(0.5).value], ['0.4', '<0.1', 'MB/s', '500']);
   const t = translator('zh');
   assert.equal(describe({ type: 'offline', at: now }, t, 'zh').title, '网络已断开');
+  assert.deepEqual(describe({ type: 'fixed-unavailable', host: 'upos-sz-mirrorcosov.bilivideo.com', at: now }, t, 'zh'),
+    { category: 'problem', title: '固定的线路连不上，已改用 B 站给的线路', detail: '腾讯云海外' });
   assert.equal(testResult({ delivery: { status: 'current-fastest' } }, t, () => '').text, '测速完成，—最快');
 });

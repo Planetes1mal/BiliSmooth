@@ -1,5 +1,8 @@
-// Request routing for the current video: the policy's plan, overridden by measured decisions
-// (a fragment retry host or the video's active host) in automatic mode. Also prepares payloads.
+import { addressForHost } from '../core/routing-policy.js';
+import { constants as C } from '../core/delivery-policy.js';
+
+// Request routing for the current video: the policy's plan, overridden by the user's fixed server, or by measured
+// decisions (a fragment retry host or the video's active host) in automatic mode. Also prepares payloads.
 // A video's first video request may set its active host from regional history (startOnBest).
 export function createRouter({ config, policy, delivery, ledger, history, state, log, emit, plainCopy, hostOf, onPayload }) {
   const preparedPayloads = new WeakSet();
@@ -36,6 +39,27 @@ export function createRouter({ config, policy, delivery, ledger, history, state,
     const row = ledger.retained(session.cid);
     if (!row.races.length && row.failures.some(failure => failure.host === session.startHost)) session.activeHost = null;
   }
+  const fixedUnavailable = (cid, host) => ledger.retained(cid).failures.filter(failure => failure.host === host).length >= C.ERROR_COUNT;
+  function reportFixed(session) {
+    if (!session) return;
+    const host = config().selection === 'fixed' && fixedUnavailable(session.cid, config().pcdnHost) ? config().pcdnHost : null;
+    if (host && session.unavailableHost !== host) log('fixed-unavailable', { host });
+    session.unavailableHost = host;
+  }
+  function retryFixed() {
+    const session = delivery.current(), host = config().pcdnHost;
+    if (!session) return;
+    const row = ledger.retained(session.cid);
+    row.failures = row.failures.filter(failure => failure.host !== host);
+    for (const fragment of row.fragments.values()) fragment.failedHosts.delete(host);
+  }
+  function planFixed(raw, range, facts, representation) {
+    const host = config().pcdnHost;
+    if (representation && (fixedUnavailable(representation.cid, host)
+      || ledger.retained(representation.cid).fragments.get(ledger.fragmentKey(raw, range))?.failedHosts.has(host))) return null;
+    const url = facts.host === host ? raw : delivery.addressForHost(raw, host) || addressForHost(raw, host);
+    return { original: raw, url, changed: url !== raw, reason: 'selected-route' };
+  }
   function planRoute(raw, { range = '' } = {}) {
     const session = delivery.current(), representation = delivery.get(raw), facts = policy().describe(raw);
     if (config().selection === 'auto' && session && representation?.cid === session.cid && measurable(facts)) {
@@ -51,13 +75,13 @@ export function createRouter({ config, policy, delivery, ledger, history, state,
       const reason = host === session.startHost && !fragment?.host && !row.switches.length ? 'history-start' : 'measured-route';
       if (url) return { original: raw, url, changed: url !== raw, reason, targetHost: host };
     }
-    return policy().route(raw);
+    return config().selection === 'fixed' && measurable(facts) && planFixed(raw, range, facts, representation) || policy().route(raw);
   }
   function route(raw, context) {
-    leaveFailedStart(delivery.current()); chooseStart(raw);
+    leaveFailedStart(delivery.current()); reportFixed(delivery.current()); chooseStart(raw);
     const result = planRoute(raw, context);
     if (result.changed) record([result], 'segment');
     return result.url;
   }
-  return { prepare, planRoute, route };
+  return { prepare, planRoute, route, retryFixed };
 }

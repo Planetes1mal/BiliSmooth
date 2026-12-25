@@ -75,9 +75,10 @@ test('one-time migration preserves old preferences and rollback records without 
 });
 
 test('earlier accent and entry choices map to their new equivalent or reset; playback settings are untouched', () => {
-  const old = settings.normalize({ enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[2], mode: 'force', theme: 'dark', accent: 'bili', floatingEntryType: 'status-logo', floatingFields: ['speed'] });
+  const old = settings.normalize({ enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[2], mode: 'force', rewriteAkamai: true, theme: 'dark', accent: 'bili', floatingEntryType: 'status-logo', floatingFields: ['speed'] });
   assert.equal(old.accent, 'blue'); assert.equal(old.floatingEntryType, 'icon'); assert.equal('floatingFields' in old, false);
-  assert.deepEqual([old.enabled, old.selection, old.pcdnHost, old.mode, old.theme], [false, 'fixed', settings.candidatePool[2], 'force', 'dark']);
+  assert.deepEqual([old.enabled, old.selection, old.pcdnHost, old.theme], [false, 'fixed', settings.candidatePool[2], 'dark']);
+  assert.deepEqual([old.mode, old.rewriteAkamai, settings.normalize({ mode: 'off' }).mode], ['bad-only', false, 'off'], 'retired routing options reset; Bilibili default stays');
   assert.equal(settings.normalize({ accent: 'violet', floatingEntryType: 'resolution' }).accent, 'blue');
   assert.equal(settings.normalize({ accent: 'violet', floatingEntryType: 'resolution' }).floatingEntryType, 'icon');
 });
@@ -135,10 +136,10 @@ test('early unchanged save still completes the authoritative startup handshake',
 });
 test('ordinary save failure is acknowledged; later retry can succeed', async () => {
   const h = extension({ [migration.key]: settings.normalize() }), page = h.content(); await flush(); h.failWrite(true);
-  page.message({ __bilismoothConfig: 'save', patch: { mode: 'force' }, id: 'failed' }); await flush();
-  assert.equal(page.posted.find(row => row.id === 'failed').ok, false); assert.equal(h.store[migration.key].mode, 'bad-only');
-  h.failWrite(false); page.message({ __bilismoothConfig: 'save', patch: { mode: 'force' }, id: 'retry' }); await flush();
-  assert.equal(page.posted.find(row => row.id === 'retry').ok, true); assert.equal(h.store[migration.key].mode, 'force');
+  page.message({ __bilismoothConfig: 'save', patch: { mcdnStrategy: 'replace' }, id: 'failed' }); await flush();
+  assert.equal(page.posted.find(row => row.id === 'failed').ok, false); assert.equal(h.store[migration.key].mcdnStrategy, 'proxy-all');
+  h.failWrite(false); page.message({ __bilismoothConfig: 'save', patch: { mcdnStrategy: 'replace' }, id: 'retry' }); await flush();
+  assert.equal(page.posted.find(row => row.id === 'retry').ok, true); assert.equal(h.store[migration.key].mcdnStrategy, 'replace');
 });
 test('an unreachable background keeps saved settings usable and reports why the dashboard cannot open', async () => {
   const h = extension({ [migration.key]: settings.normalize({ lang: 'en' }) }), page = h.content({ unreachable: true }); await flush();
@@ -158,10 +159,10 @@ test('read failure is visible and does not reset stored settings', async () => {
 });
 test('rapid writes never broadcast obsolete intermediate values', async () => {
   const h = extension({ [migration.key]: settings.normalize() }), page = h.content(); await flush(); page.posted.length = 0;
-  page.message({ __bilismoothConfig: 'save', patch: { mode: 'force' }, id: 'first' });
-  page.message({ __bilismoothConfig: 'save', patch: { mode: 'bad-only' }, id: 'last' }); await flush();
-  assert.equal(h.store[migration.key].mode, 'bad-only');
-  assert.equal(page.posted.some(row => row.__bilismoothConfig === 'config' && row.config.mode === 'force'), false);
+  page.message({ __bilismoothConfig: 'save', patch: { mcdnStrategy: 'replace' }, id: 'first' });
+  page.message({ __bilismoothConfig: 'save', patch: { mcdnStrategy: 'proxy-all' }, id: 'last' }); await flush();
+  assert.equal(h.store[migration.key].mcdnStrategy, 'proxy-all');
+  assert.equal(page.posted.some(row => row.__bilismoothConfig === 'config' && row.config.mcdnStrategy === 'replace'), false);
 });
 test('toolbar reuses one control tab and associates the explicitly invoked video', async () => {
   const h = extension();

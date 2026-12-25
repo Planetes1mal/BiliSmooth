@@ -7,7 +7,7 @@ import { icon } from '../../shared/icons.js';
 import { serverChoice, testResult, testBlocker, videoQualities, qualityFit, serverMeasurements } from '../../shared/playback.js';
 import { h, text, show } from '../dom.js';
 import { ceilingFor } from '../chart.js';
-import { T, segmented } from './parts.js';
+import { T } from './parts.js';
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 
@@ -32,11 +32,9 @@ export function createServers(section, app) {
     'aria-describedby': 'custom-error', oninput: () => invalid(null) });
   const error = h('p.field-error', { id: 'custom-error', hidden: true });
   const form = h('form.addrow', { onsubmit: event => { event.preventDefault(); addCustom(); } }, input, h('button.btn', { type: 'submit', 'data-t': 'addCustom' }));
-  const mode = segmented([['bad-only', 'replaceSlow'], ['force', 'replaceAlways']], value => app.save({ mode: value }), 'replaceWhen');
-  const when = h('div.line.when', h('b', { 'data-t': 'replaceWhen' }), mode.node);
   const clear = h('button.btn.danger', { type: 'button', 'data-t': 'clearData', onclick: async () => { if (await app.act('reset', 'reset')) app.toast(app.t('cleared'), 'ok'); } });
   const records = h('div.records');
-  stack.append(h('section.card.servers', radios, form, error, when, h('div.list-foot', h('span'), clear)),
+  stack.append(h('section.card.servers', radios, form, error, h('div.list-foot', h('span'), clear)),
     h('section.card', h('div.card-head', h('h2', { 'data-t': 'history' })), records));
   const rows = new Map();
   let recordsKey = '', errorKey = null, ids = 0;
@@ -130,10 +128,8 @@ export function createServers(section, app) {
     }
     // Changing servers cannot help a blocked video; the floating control says the same.
     const blocked = connected && !!view.availability;
-    radios.inert = form.inert = when.inert = blocked;
+    radios.inert = form.inert = blocked;
     if (errorKey) text(error, t(errorKey, { n: settings.customHostsMax }));
-    show(when, choice !== 'auto' && choice !== 'default');
-    mode.set(config.mode === 'force' ? 'force' : 'bad-only');
     clear.disabled = !connected || app.busy('reset');
 
     const session = connected ? view.session : null;
