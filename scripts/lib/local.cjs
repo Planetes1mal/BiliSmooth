@@ -10,16 +10,10 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '../..');
 const LOCAL = path.join(ROOT, 'local');
 const layout = Object.freeze({
-  root: ROOT,
-  local: LOCAL,
-  build: path.join(LOCAL, 'build'),
   runs: path.join(LOCAL, 'runs'),
   tmp: path.join(LOCAL, 'tmp'),
   tools: path.join(LOCAL, 'tools'),
   store: path.join(LOCAL, 'store')
 });
 
-// Repository-relative spelling for reports and messages.
-const relative = file => path.relative(ROOT, file).split(path.sep).join('/');
-
-module.exports = { ...layout, relative };
+module.exports = layout;

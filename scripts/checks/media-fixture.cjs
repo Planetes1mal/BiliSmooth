@@ -3,7 +3,7 @@
 const fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
 const { chromium } = require('playwright');
 const fixtureDirectory = path.join(require('../lib/local.cjs').tools, 'av-recovery-fixture');
-const blockedRequests = [], hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 async function generateMedia(browser) {
   await fs.mkdir(fixtureDirectory, { recursive: true });
   const metadataPath = path.join(fixtureDirectory, 'metadata.json');
@@ -16,7 +16,7 @@ async function generateMedia(browser) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   await context.route('**/*', route => {
     if (route.request().url() === 'https://fixture.invalid/generate') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Local media generation</title>' });
-    blockedRequests.push(route.request().url()); return route.abort();
+    return route.abort();
   });
   const page = await context.newPage();
   await page.goto('https://fixture.invalid/generate');
@@ -48,16 +48,14 @@ async function generateMedia(browser) {
     const encode = async chunks => {
       const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer());
       let binary = ''; for (let at = 0; at < bytes.length; at += 16384) binary += String.fromCharCode(...bytes.subarray(at, at + 16384));
-      return { base64: btoa(binary), chunkBytes: chunks.map(chunk => chunk.size) };
+      return btoa(binary);
     };
     return { video: await encode(v.chunks), audio: await encode(a.chunks), videoType, audioType, generatedFrames: count };
   });
   await context.close();
-  const video = Buffer.from(result.video.base64, 'base64'), audio = Buffer.from(result.audio.base64, 'base64');
+  const video = Buffer.from(result.video, 'base64'), audio = Buffer.from(result.audio, 'base64');
   const metadata = { generatedAt: new Date().toISOString(), durationSeconds: 10.5, generatedFrames: result.generatedFrames,
     videoType: result.videoType, audioType: result.audioType, videoBytes: video.length, audioBytes: audio.length,
-    videoChunkBytes: result.video.chunkBytes, audioChunkBytes: result.audio.chunkBytes,
-    audioPrefixBytes: result.audio.chunkBytes.slice(0, 4).reduce((sum, bytes) => sum + bytes, 0),
     videoSha256: hash(video), audioSha256: hash(audio) };
   await fs.writeFile(path.join(fixtureDirectory, 'video.webm'), video);
   await fs.writeFile(path.join(fixtureDirectory, 'audio.webm'), audio);

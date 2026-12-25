@@ -1,10 +1,10 @@
 // Observe the installed candidate on the actual website in a disposable profile.
 // No response interception, network throttling or synthetic playback properties.
 'use strict';
-const fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
+const fs = require('node:fs/promises'), path = require('node:path');
 const { chromium } = require('playwright');
 const { createEvidenceOutput, assertBuildMatches, redactReportUrls } = require('../lib/evidence.cjs');
-const { observe, snapshot, summarize } = require('../lib/playback-observer.cjs');
+const { observe, snapshot, summarize, recordDash, decodedVideoTracks } = require('../lib/playback-observer.cjs');
 const { requireLoginCookies, checkLogin } = require('../lib/login.cjs');
 const local = require('../lib/local.cjs');
 const settings = require('../../src/core/settings.js');
@@ -25,7 +25,6 @@ if (target.origin !== 'https://www.bilibili.com' || target.username || target.pa
 target.hash = '';
 const url = target.href;
 const evidence = createEvidenceOutput({ root, suite: 'playback' });
-const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { version: expectedVersion, startedAt: new Date().toISOString(), url,
   requestedConditions: { quality: requestedQuality, rate: requestedRate, minimumObservedMs: 5000,
@@ -39,18 +38,6 @@ const report = { version: expectedVersion, startedAt: new Date().toISOString(), 
   comparison: compare ? { order: ['disabled-control', 'enabled-candidate'],
     caveat: 'Short sequential observations use separate fresh profiles after same-origin settings preparation on the same video URL. CDN allocation, network conditions, quality and codecs may differ. Differences do not establish a causal speed benefit; disabled-control still loads the extension with optimization disabled.' } : null,
   runs: [], phases: [], errors: [], mediaProperties: [], mediaErrors: [], requests: [] };
-function recordDash(phase, payload) {
-  const data = payload?.data || payload?.result || payload;
-  if (!data?.dash?.video) return;
-  phase.playinfoQuality = data.quality;
-  for (const video of data.dash.video) {
-    const urls = [video.baseUrl, video.base_url, ...(video.backupUrl || video.backup_url || [])].filter(Boolean);
-    const paths = [...new Set(urls.map(value => { try { return new URL(value).pathname; } catch { return null; } }).filter(Boolean))];
-    const entry = { quality: video.id, width: video.width, height: video.height, bandwidthBps: video.bandwidth,
-      codecs: video.codecs, frameRate: video.frameRate || video.frame_rate, paths };
-    if (!phase.dashRepresentations.some(row => JSON.stringify(row) === JSON.stringify(entry))) phase.dashRepresentations.push(entry);
-  }
-}
 async function selectQuality(page) {
   if (requestedQuality === 'auto') return { requested: 'auto', action: 'site-default' };
   const result = { requested: '4k', action: 'native-quality-menu' };
@@ -250,7 +237,6 @@ async function observeVariant(directory, extension, variant, authState) {
             // Signed-in Bilibili restores server-side viewing history even in a
             // fresh profile. Compare the same opening segment in every phase.
             if (resetPosition) v.currentTime = 0;
-            window.__biliObservation.playRequestAt = performance.now();
             v.play().catch(error => window.__biliObservation.events.push({ event: 'harness-play-rejected', message: String(error), at: performance.now() })); },
               { rate: requestedRate, resetPosition: authenticatedRun && playbackAttempts === 1 });
             if (authenticatedRun && playbackAttempts === 1) {
@@ -274,11 +260,7 @@ async function observeVariant(directory, extension, variant, authState) {
       phase.summary.selectedDashRepresentations = phase.dashRepresentations.filter(row =>
         phase.summary.dimensions.includes(`${row.width}x${row.height}`) && mediaRequests.some(request => row.paths.includes(request.path)));
       phase.summary.dashEvidenceDefinition = 'Representations matched by successful media request pathname and decoded dimensions. bandwidthBps is manifest bitrate, not measured throughput; unknown metadata stays unknown.';
-      phase.summary.decodedVideoTracks = report.mediaProperties.filter(event => event.variant === variant.name && event.phase === phaseName)
-        .flatMap(event => event.properties.filter(property => property.name === 'kVideoTracks').flatMap(property => {
-          try { return JSON.parse(property.value).map(track => ({ codec: track.codec, codedSize: track['coded size'], naturalSize: track['natural size'] })); }
-          catch { return []; }
-        }));
+      phase.summary.decodedVideoTracks = decodedVideoTracks(report.mediaProperties.filter(event => event.variant === variant.name && event.phase === phaseName));
       phase.requestedConditions = checkRequestedConditions(phase);
       const scheduler = phase.samples.at(-1)?.scheduler;
       phase.candidateCheck = { expectedVersion, expectedEnabled: variant.enabled, loaded: !!scheduler?.candidate,
@@ -322,11 +304,7 @@ async function observeVariant(directory, extension, variant, authState) {
     const authState = authenticatedRun ? { cookies: await requireLoginCookies() } : null;
     await fs.cp(path.join(root, 'dist/extension'), extension, { recursive: true });
     await assertBuildMatches(root, extension);
-    const manifest = JSON.parse(await fs.readFile(path.join(extension, 'manifest.json'), 'utf8'));
-    if (manifest.version !== expectedVersion) throw Error('Unexpected candidate version');
     report.build = JSON.parse(await fs.readFile(path.join(extension, 'BUILD.json'), 'utf8'));
-    report.runtimeFileSha256 = Object.fromEntries(await Promise.all(['playback.js','content.js','background.js'].map(async file => [file,hash(await fs.readFile(path.join(extension,file)))])));
-    for (const [file,sha] of Object.entries(report.runtimeFileSha256)) if (report.build.outputSha256[file] !== sha) throw Error('Candidate differs from build');
     const variants = compare ? [{ name: 'disabled-control', enabled: false }, { name: 'enabled-candidate', enabled: true }]
       : [{ name: 'enabled-candidate', enabled: true }];
     for (const variant of variants) await observeVariant(directory, extension, variant, authState);

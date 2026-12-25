@@ -537,9 +537,8 @@ function summarize() {
   report.summary.sort((a, b) => b.verifiedRounds - a.verifiedRounds || (b.minMbps || 0) - (a.minMbps || 0));
   report.recommendations = report.summary.filter(row => row.verifiedRounds === rounds).map(row => ({ host: row.host,
     minMbps: row.minMbps, medianMbps: row.medianMbps, basis: 'Every round returned the same complete range bytes as the original signed source.' }));
-  report.receivedBytes = (report.lengthDiscovery?.receivedBytes || 0) + (report.reference?.receivedBytes || 0) + report.samples.reduce((sum, sample) => sum + sample.receivedBytes, 0);
 }
-module.exports = { measureInBrowser, measureParallelInBrowser, measureAdaptiveInBrowser, measureHedgeInBrowser, randomOffset };
+module.exports = { measureInBrowser, randomOffset };
 if (require.main === module) (async () => {
   let browser;
   try {
@@ -561,24 +560,18 @@ if (require.main === module) (async () => {
     const source = await acquire(page);
     console.log(JSON.stringify({ source: report.source.host, width: report.source.width, height: report.source.height,
       codec: report.source.codecs, bandwidth: report.source.bandwidth, hosts, plannedBytes, authentication: report.authentication.status }));
+    let totalBytes = report.source.observedTotalBytes;
+    if (totalBytes === null && (parallel || offsetMode === 'random')) {
+      report.lengthDiscovery = { host: report.source.host, ...await page.evaluate(measureInBrowser, { url: source, offset: 0, maxBytes: 1, timeoutMs }) };
+      if (!report.lengthDiscovery.ok) throw Object.assign(Error(), { measurementReason: 'native-resource-length-unavailable' });
+      totalBytes = Number(/^bytes \d+-\d+\/(\d+)$/.exec(report.lengthDiscovery.contentRange)[1]);
+    }
     if (parallel) {
-      let totalBytes = report.source.observedTotalBytes;
-      if (totalBytes === null) {
-        report.lengthDiscovery = { host: report.source.host, ...await page.evaluate(measureInBrowser, { url: source, offset: 0, maxBytes: 1, timeoutMs }) };
-        if (!report.lengthDiscovery.ok) throw Object.assign(Error(), { measurementReason: 'native-resource-length-unavailable' });
-        totalBytes = Number(/^bytes \d+-\d+\/(\d+)$/.exec(report.lengthDiscovery.contentRange)[1]);
-      }
       if (totalBytes < armBytes * 4) throw Object.assign(Error(), { measurementReason: 'resource-too-small-for-parallel-arms' });
       await runParallel(page, source, totalBytes);
       report.status = 'complete'; return;
     }
     if (offsetMode === 'random') {
-      let totalBytes = report.source.observedTotalBytes;
-      if (totalBytes === null) {
-        report.lengthDiscovery = { host: report.source.host, ...await page.evaluate(measureInBrowser, { url: source, offset: 0, maxBytes: 1, timeoutMs }) };
-        if (!report.lengthDiscovery.ok) throw Object.assign(Error(), { measurementReason: 'native-resource-length-unavailable' });
-        totalBytes = Number(/^bytes \d+-\d+\/(\d+)$/.exec(report.lengthDiscovery.contentRange)[1]);
-      }
       offset = randomOffset(totalBytes, maxBytes);
       report.method.offset = offset; report.method.totalBytes = totalBytes;
       report.method.range = `bytes=${offset}-${Math.min(totalBytes, offset + maxBytes) - 1}`;

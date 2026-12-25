@@ -1,19 +1,19 @@
 // Actual MV3 integration. Local video documents exercise UI and messages, not CDN performance.
 'use strict';
-const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
+const fs=require('node:fs/promises'),path=require('node:path');
 const {chromium}=require('playwright');
 const {createEvidenceOutput,assertBuildMatches}=require('../lib/evidence.cjs');
 const root=path.resolve(__dirname,'../..'),version=require('../../package.json').version;
 const evidence=createEvidenceOutput({root,suite:'extension-control'}),local=require('../lib/local.cjs');
-const checks=[],errors=[],blocked=[],uncovered=[];
+const checks=[],errors=[],blocked=[];
 const check=(name,passed,detail)=>{checks.push({name,passed:!!passed,...(detail===undefined?{}:{detail})});if(!passed)throw Error(name);};
 (async()=>{
  let context,fatal;
  await fs.mkdir(local.tmp,{recursive:true});const directory=await fs.mkdtemp(path.join(local.tmp,'extension-control-'));
  const build=JSON.parse(await fs.readFile(path.join(root,'dist/extension/BUILD.json'),'utf8'));
  await assertBuildMatches(root);
- const profile=path.join(directory,'profile'),extension=path.join(directory,'extension'),screens=evidence;
- await fs.mkdir(screens,{recursive:true});await fs.cp(path.join(root,'dist/extension'),extension,{recursive:true});
+ const profile=path.join(directory,'profile'),extension=path.join(directory,'extension');
+ await fs.cp(path.join(root,'dist/extension'),extension,{recursive:true});
  try{
   // Reserve realistic side-column room for the readable detail card; narrow
   // no-fit behavior has its own floating regression rather than this flow test.
@@ -21,7 +21,7 @@ const check=(name,passed,detail)=>{checks.push({name,passed:!!passed,...(detail=
   context.on('page',page=>page.on('pageerror',error=>errors.push(error.message)));
   await context.route('**/*',route=>{
    const url=new URL(route.request().url());if(url.protocol==='chrome-extension:')return route.continue();
-   if(url.hostname==='www.bilibili.com')return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><title>Local control fixture ${url.pathname.slice(-1)}</title><style>body{margin:0;font:14px Arial;background:#f6f7f8;color:#18191c}header{height:64px;background:white;padding:20px 40px}main{width:calc(100% - 426px);max-width:1200px;margin:24px auto}h1{font-size:22px;font-weight:500}.bpx-player-container{position:relative;width:880px;max-width:100%;aspect-ratio:16/9;background:#17181a;border-radius:6px}video{width:100%;height:100%}.fixture-note{color:#61666d}</style></head><body><header>Local integration document</header><main><h1>Local video fixture ${url.pathname.slice(-1)}</h1><p class="fixture-note">Layout and extension messaging only; no real playback measurement.</p><div class="bpx-player-container"><video width="880" height="495"></video></div></main><script>window.fixtureBoot=Date.now();window.stateRequests=0;addEventListener('message',event=>{if(event.data?.__biliSmooth==='request'&&event.data.action==='state')stateRequests++});</script></body></html>`});
+   if(url.hostname==='www.bilibili.com')return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><title>Local control fixture ${url.pathname.slice(-1)}</title><style>body{margin:0;font:14px Arial;background:#f6f7f8;color:#18191c}header{height:64px;background:white;padding:20px 40px}main{width:calc(100% - 426px);max-width:1200px;margin:24px auto}h1{font-size:22px;font-weight:500}.bpx-player-container{position:relative;width:880px;max-width:100%;aspect-ratio:16/9;background:#17181a;border-radius:6px}video{width:100%;height:100%}.fixture-note{color:#61666d}</style></head><body><header>Local integration document</header><main><h1>Local video fixture ${url.pathname.slice(-1)}</h1><p class="fixture-note">Layout and extension messaging only; no real playback measurement.</p><div class="bpx-player-container"><video width="880" height="495"></video></div></main><script>window.fixtureBoot=Date.now();</script></body></html>`});
    blocked.push(url.origin);return route.abort();
   });
   const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
@@ -71,7 +71,7 @@ const check=(name,passed,detail)=>{checks.push({name,passed:!!passed,...(detail=
   const surfaceColor=await floating(source).evaluate(node=>getComputedStyle(node).getPropertyValue('--accent-strong').trim());
   const dashboardColor=await control.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--accent-strong').trim());
   check('Dashboard appearance reaches both videos and the in-page surface with the same computed accent',surfaceColor===dashboardColor&&surfaceColor.toLowerCase()==='#c2185b',{surfaceColor,dashboardColor});
-  await source.screenshot({path:path.join(screens,'installed-floating-light.png')});
+  await source.screenshot({path:path.join(evidence,'installed-floating-light.png')});
   await control.bringToFront();
   await pick('routes','section[data-page="routes"] input[name="server"][value="upos-sz-mirrorhw.bilivideo.com"]');
   await source.waitForFunction(()=>BiliSmoothRuntime.getState().targetHost==='upos-sz-mirrorhw.bilivideo.com'&&BiliSmoothRuntime.getState().settingsSave.status==='saved');
@@ -99,16 +99,16 @@ const check=(name,passed,detail)=>{checks.push({name,passed:!!passed,...(detail=
   check('Reloaded video retains preferences and mounts one surface',await second.evaluate(()=>BiliSmoothRuntime.getConfig().pcdnHost==='upos-sz-mirrorhw.bilivideo.com'&&BiliSmoothRuntime.getConfig().theme==='light'&&document.querySelectorAll('#bilismooth-floating').length===1));
   await control.bringToFront();await control.evaluate(()=>BiliSmoothLive.refresh(true));
   await pick('settings','input[name="accent"][value="blue"]');await pick('settings','section[data-page="settings"] .seg input[value="zh"]');await show('overview');
-  await control.waitForTimeout(400);await control.screenshot({path:path.join(screens,'installed-light.png'),fullPage:true});
-  await pick('settings','section[data-page="settings"] .seg input[value="dark"]');await show('overview');await control.waitForTimeout(400);await control.screenshot({path:path.join(screens,'installed-dark.png'),fullPage:true});
+  await control.waitForTimeout(400);await control.screenshot({path:path.join(evidence,'installed-light.png'),fullPage:true});
+  await pick('settings','section[data-page="settings"] .seg input[value="dark"]');await show('overview');await control.waitForTimeout(400);await control.screenshot({path:path.join(evidence,'installed-dark.png'),fullPage:true});
   for(const name of ['overview','routes','settings','logs']){await show(name);await control.setViewportSize({width:360,height:850});
    check(`Installed narrow ${name} page has no horizontal overflow`,await control.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await control.setViewportSize({width:1440,height:768});}
-  await show('overview');await control.setViewportSize({width:360,height:850});await control.screenshot({path:path.join(screens,'installed-narrow.png'),fullPage:true});
+  await show('overview');await control.setViewportSize({width:360,height:850});await control.screenshot({path:path.join(evidence,'installed-narrow.png'),fullPage:true});
   check('No uncaught extension page errors',errors.length===0,errors);check('Local integration makes no external asset requests',blocked.length===0,blocked);
  }catch(error){fatal=error.stack||String(error);checks.push({name:'actual extension control flow completes',passed:false,detail:fatal});}
  finally{
   await context?.close();const scope=Object.keys(build.sourceSha256).filter(file=>file.startsWith('src/'));
-  const report={version,at:new Date().toISOString(),passed:checks.every(item=>item.passed),checks,fatal,uncovered,scope,sourceSha256:Object.fromEntries(scope.map(file=>[file,build.sourceSha256[file]])),limits:['Actual MV3, local HTML video elements, native storage/messages and source-tab identity. No real video decode or CDN performance claim.',...uncovered]};
+  const report={version,at:new Date().toISOString(),passed:checks.every(item=>item.passed),checks,fatal,scope,sourceSha256:Object.fromEntries(scope.map(file=>[file,build.sourceSha256[file]])),limits:['Actual MV3, local HTML video elements, native storage/messages and source-tab identity. No real video decode or CDN performance claim.']};
   const output=path.join(evidence,`extension-control-${version}.json`);await fs.writeFile(output,JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify({output,passed:report.passed,checks:checks.length,fatal}));if(!report.passed)process.exitCode=1;
  }
 })();

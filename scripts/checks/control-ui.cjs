@@ -19,7 +19,7 @@ const HOSTS = ['upos-sz-mirrorcosov', 'upos-sz-mirroraliov', 'upos-sz-mirrorhwov
 function installStub({ version, hosts, scenario, config }) {
   const clone = value => JSON.parse(JSON.stringify(value));
   const [cos, ali, hw] = hosts;
-  const fixture = window.fixture = { scenario, config: { ...config }, calls: [], listeners: [], motion: true,
+  const fixture = { config: { ...config },
     tabs: scenario === 'disconnected' ? [] : [
       { id: 41, windowId: 1, active: false, title: '本地样例视频 · BV1fixture', url: 'https://www.bilibili.com/video/BV1fixture/' },
       { id: 42, windowId: 1, active: true, title: '第二个视频', url: 'https://www.bilibili.com/video/BV2fixture/' }] };
@@ -57,29 +57,24 @@ function installStub({ version, hosts, scenario, config }) {
   }
   const noop = { addListener() {} };
   window.chrome = {
-    runtime: { id: 'fixture', getManifest: () => ({ version }), onMessage: { addListener: fn => fixture.listeners.push(fn) },
-      async sendMessage(message) {
-        fixture.calls.push(clone(message));
-        if (message.action === 'patch') Object.assign(fixture.config, message.patch);
+    runtime: { id: 'fixture', getManifest: () => ({ version }), onMessage: noop,
+      async sendMessage() {
         return { ok: true, result: clone(fixture.config) };
       } },
     tabs: {
       async query() { return clone(fixture.tabs); },
-      async sendMessage(tabId, message) {
-        fixture.calls.push({ tabId, ...clone(message) });
-        if (message.action === 'config') Object.assign(fixture.config, message.patch);
-        if (message.action === 'applyRoute') Object.assign(fixture.config, { enabled: true, selection: 'fixed', pcdnHost: message.patch.host });
+      async sendMessage() {
         return { ok: true, result: state() };
       },
       async update(id) { return { id, windowId: 1 }; }, async reload() {}, async getCurrent() { return { id: 99 }; },
       onRemoved: noop, onUpdated: noop, onCreated: noop },
     windows: { async update() {} },
-    storage: { local: { async get() { return { bilismoothMotion: fixture.motion }; }, async set(value) { fixture.calls.push({ storage: value }); } }, onChanged: noop }
+    storage: { local: { async get() { return { bilismoothMotion: true }; }, async set() {} }, onChanged: noop }
   };
 }
 
 async function open(browser, { scenario = 'live', theme = 'light', lang = 'zh', width = 1280, height = 800, page: name = 'overview' }, errors, external) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce', acceptDownloads: true });
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce' });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) { external.push(url.href); return route.abort(); }
