@@ -42,11 +42,9 @@ export function createKernel(options = {}) {
   function observedMediaUrl(raw, depth = 0) {
     try {
       const url = new URL(raw, root.location?.href);
-      if (!['http:', 'https:'].includes(url.protocol)) return false;
       if (url.hostname === config.proxyHost && url.pathname === '/' && depth === 0) return observedMediaUrl(url.searchParams.get('url'), 1);
-      if (!/\.(m4s|mp4|flv|m3u8)$/i.test(url.pathname) && !/^\/(upgcxcode|v1\/resource|live-bvc)\//.test(url.pathname)) return false;
       const kind = policy.describe(url);
-      return kind.distribution || kind.international || kind.shared || kind.scheduler || !!url.port;
+      return kind.media && (kind.distribution || kind.international || kind.shared || !!url.port);
     } catch { return false; }
   }
 
@@ -59,7 +57,7 @@ export function createKernel(options = {}) {
   race = createRaceCoordinator({ root, document, now, wallNow, nativeFetch, config: () => config, active, delivery, ledger, history,
     saveHistory: store.save, log, interceptor: () => interceptor, watchedVideo: () => monitor.watched() });
   monitor = createDeliveryMonitor({ root, document, now, wallNow, config: () => config, active, delivery, ledger, race, playbackEvidence, getPlayer: options.getPlayer, log });
-  const router = createRouter({ config: () => config, policy: () => policy, delivery, ledger, history, state, log, emit, plainCopy, hostOf, onPayload: () => race.stopIfOtherVideo() });
+  const router = createRouter({ config: () => config, policy: () => policy, delivery, ledger, history, state, log, emit, hostOf, onPayload: () => race.stopIfOtherVideo() });
   const views = createSnapshots({ document, wallNow, nativeFetch, config: () => config, active, delivery, ledger, race, interceptor: () => interceptor, plainCopy, syntheticHistory, state });
 
   function beginRequest(info) {
@@ -76,7 +74,7 @@ export function createKernel(options = {}) {
     const before = config; config = settings.normalize({ ...config, ...next }); policy = createPolicy(config);
     if (before.enabled !== config.enabled || config.p2pGuard !== initialGuard) state.needReload = true;
     if (!active() || config.selection !== 'auto' || !config.stallRecovery) race.stop();
-    emit({ type: 'config', config: plainCopy(config) }); return plainCopy(config);
+    return plainCopy(config);
   }
   function destroy() {
     if (destroyed) return; race.stop(); monitor.stop(); interceptor?.destroy();
@@ -97,7 +95,7 @@ export function createKernel(options = {}) {
     },
     begin: beginRequest, onTransfer: ledger.reportTransfer,
     onSharingBlock: name => log('p2p-blocked', { api: name }) });
-  monitor.start(); emit({ type: 'config', config: plainCopy(config) }); return api;
+  monitor.start(); return api;
 }
 const playbackKernel = Object.freeze({ create: createKernel });
 export default playbackKernel;

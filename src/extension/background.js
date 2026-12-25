@@ -45,12 +45,6 @@ async function openControl(source) {
     if (response?.ok && Number.isInteger(response.tabId)) { existing = await chrome.tabs.get(response.tabId); view = response; }
   } catch { /* No live control view yet. */ }
   if (existing) {
-    const destination = new URL(controlUrl);
-    const oldUrl = (() => { try { return new URL(existing.url); } catch { return null; } })();
-    const sourceId = tabId || (Number.isInteger(view?.sourceTabId) ? view.sourceTabId : Number(oldUrl?.searchParams.get('tab')));
-    if (sourceId > 0) destination.searchParams.set('tab', String(sourceId));
-    const section = String(view?.hash || oldUrl?.hash || '#overview').replace(/^#/, '');
-    destination.hash = ['overview', 'routes', 'settings', 'logs'].includes(section) ? section : 'overview';
     // The document reports its embedded build version, not the newly updated
     // runtime's manifest: an already-open page can still contain old assets.
     if (view?.version !== currentVersion) {
@@ -63,7 +57,7 @@ async function openControl(source) {
       }
     } else if (tabId) {
       try { await chrome.runtime.sendMessage({ channel: 'bilismooth-control', action: 'select-tab', tabId }); }
-      catch { await chrome.tabs.update(existing.id, { url: destination.href }); }
+      catch { await chrome.tabs.update(existing.id, { url: controlUrl + '?tab=' + tabId + (view.hash || '#overview') }); }
     }
     await chrome.tabs.update(existing.id, { active: true });
     if (Number.isInteger(existing.windowId)) await chrome.windows.update(existing.windowId, { focused: true });

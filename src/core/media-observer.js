@@ -51,10 +51,9 @@ export function create(options = {}) {
     const urls = urlsOf(item); if (!urls.length) return null;
     const id = item.id ?? item.order ?? index;
     const resourceId = 'media-' + fingerprint([kind, id, item.codecid ?? item.codec_id ?? '', item.codecs ?? '', ...urls].join('\n'));
-    const track = Object.freeze({ resourceId, kind, id, url: urls[0], urls: Object.freeze(urls), nativeUrls: Object.freeze([...urls]),
+    const track = Object.freeze({ resourceId, kind, id, url: urls[0], urls: Object.freeze(urls),
       width: positive(item.width), height: positive(item.height), fps: frameRate(item.frameRate ?? item.frame_rate),
-      bandwidth: positive(item.bandwidth), codecs: String(item.codecs || ''), codecId: item.codecid ?? item.codec_id ?? null,
-      duration: positive(item.length) / 1000 });
+      bandwidth: positive(item.bandwidth), codecs: String(item.codecs || ''), codecId: item.codecid ?? item.codec_id ?? null });
     records.delete(resourceId); records.set(resourceId, track);
     for (const raw of urls) for (const alias of aliasesOf(raw)) aliases.set(alias, resourceId);
     while (records.size > limit) {
@@ -104,8 +103,5 @@ export function create(options = {}) {
     return records.get(audioId) || null;
   }
   function request(raw) { const track = get(raw); if (track?.kind === 'audio') activeAudio(raw); else if (track) activeVideo(raw); return track; }
-  function clear() { records.clear(); aliases.clear(); videoId = audioId = null; }
-  return { collect, get, request, activeVideo, activeAudio, tracks: () => [...records.values()], clear };
+  return { collect, get, request, activeVideo, activeAudio, tracks: () => [...records.values()] };
 }
-const mediaObserver = Object.freeze({ create });
-export default mediaObserver;

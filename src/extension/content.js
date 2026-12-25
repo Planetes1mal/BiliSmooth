@@ -21,7 +21,7 @@
     let response;
     try { response = await background({ channel: 'bilismooth-settings', action, patch }); }
     catch (error) {
-      if (!unreachable(error) || !migration || !settings) throw error;
+      if (!unreachable(error)) throw error;
       // Same read/merge/write as the background. Saved settings stay usable
       // when Chrome cannot start the worker; only cross-tab queuing is lost.
       const current = await migration.read(api.storage.local);
@@ -53,7 +53,7 @@
     const serial = ++revision;
     writes = writes.catch(() => {}).then(async () => {
       try {
-        cached = await authority('patch', message.patch || message.config); loaded = true;
+        cached = await authority('patch', message.patch); loaded = true;
         post({ __bilismoothConfig: 'saved', id: message.id, ok: true });
         // Unchanged writes have no storage event to complete the startup handshake.
         if (serial === revision) push();

@@ -12,8 +12,8 @@ export const constants = Object.freeze({
   SHORTFALL_BUFFER_SECONDS: 30, SHORTFALL_RATE_FACTOR: 1.2,
   ERROR_WINDOW_MS: 30000, ERROR_COUNT: 2,
   NO_RESPONSE_MS: 1990,
-  RACE_CHALLENGERS, RACE_SAMPLE_BYTES, RACE_TIMEOUT_MS: 4000, RACE_MAX_BYTES: RACE_CHALLENGERS * RACE_SAMPLE_BYTES,
-  RACE_SPEEDUP: 1.5, SYNTHETIC_TIMEOUTS_PER_RANGE: 1, SYNTHETIC_RETRY_CHECK_MS: 3000,
+  RACE_CHALLENGERS, RACE_SAMPLE_BYTES, RACE_TIMEOUT_MS: 4000,
+  RACE_SPEEDUP: 1.5, SYNTHETIC_RETRY_CHECK_MS: 3000,
   RACE_COOLDOWN_MS: 10000, RACE_COOLDOWN_MULTIPLIER: 2, MAX_SWITCHES_PER_VIDEO: 4,
   // Real stalls: two counted stalls within a minute start a race. A stall within 30 s after a whole-video switch
   // marks the new host failed and starts the next race at once.
@@ -35,8 +35,8 @@ export function decide(input) {
   const firstByteStuck = firstByteMs === null && requestAgeMs >= constants.STUCK_FIRST_BYTE_MS
     && bufferWallSeconds < constants.STUCK_BUFFER_SECONDS;
   const deliveryStuck = (transferMs >= constants.STUCK_TRANSFER_MIN_MS || loadedBytes >= constants.STUCK_LOADED_MIN_BYTES)
-    && goodputBps !== null && goodputBps < requiredBps * constants.STUCK_RATE_FACTOR
-    && remainingMs !== null && remainingMs > constants.STUCK_REMAINING_MIN_MS
+    && goodputBps < requiredBps * constants.STUCK_RATE_FACTOR
+    && remainingMs > constants.STUCK_REMAINING_MIN_MS
     && remainingMs > (bufferWallSeconds - constants.COMPLETION_RESERVE_SECONDS) * 1000;
   const minimumBytes = kind === 'audio' ? constants.STUCK_AUDIO_RANGE_MIN_BYTES : constants.STUCK_RANGE_MIN_BYTES;
   if (rangeBytes >= minimumBytes && (firstByteStuck || deliveryStuck)) return 'stuck';
@@ -45,7 +45,7 @@ export function decide(input) {
     && recent.goodputBps !== null && recent.goodputBps < requiredBps * constants.SHORTFALL_RATE_FACTOR
     && bufferWallSeconds < constants.SHORTFALL_BUFFER_SECONDS) return 'shortfall';
   // An average can hide a host that keeps falling behind now and then; count the fragments that did.
-  if ((recent.behind || 0) >= constants.LAG_COUNT && bufferWallSeconds < constants.SHORTFALL_BUFFER_SECONDS) return 'lagging';
+  if (recent.behind >= constants.LAG_COUNT && bufferWallSeconds < constants.SHORTFALL_BUFFER_SECONDS) return 'lagging';
   if (failedAt.filter(at => now - at <= constants.ERROR_WINDOW_MS).length >= constants.ERROR_COUNT) return 'errors';
   return null;
 }
@@ -64,5 +64,3 @@ export function countedStalls(stalls, { since = 0, now }) {
 }
 // Both durations refer to the same byte count. Only completed contenders enter.
 export function beatsCurrent(candidate, current) { return candidate * constants.RACE_SPEEDUP <= current; }
-const deliveryPolicy = Object.freeze({ constants, decide, beatsCurrent, behindCount, countedStalls });
-export default deliveryPolicy;

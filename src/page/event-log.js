@@ -5,7 +5,7 @@ const RECENT_LIMIT = 200, CRITICAL_LIMIT = 800, OBSERVATION_LIMIT = 600;
 const stringKeys = ['host', 'requestedHost', 'responseHost', 'fromHost', 'toHost', 'reason', 'source', 'transport', 'kind', 'outcome', 'action', 'phase', 'api'];
 const numberKeys = ['bytes', 'elapsedMs', 'durationMs', 'status', 'ageMs', 'buffer', 'mbps', 'readyState', 'playhead', 'rate', 'deadlineAt', 'dueInMs', 'delayMs', 'observedStallMs', 'firstByteMs', 'completedAt', 'afterMs'];
 const booleanKeys = ['paused', 'seeking', 'ended', 'hidden'];
-const routine = type => ['request', 'route', 'transfer', 'progress'].includes(type);
+const routine = type => ['request', 'route', 'transfer'].includes(type);
 
 export function createEventLog({ wallNow }) {
   let events = [], criticalEvents = [], observations = [], serial = 0;
@@ -15,7 +15,6 @@ export function createEventLog({ wallNow }) {
     for (const key of stringKeys) if (typeof fields[key] === 'string') row[key] = fields[key].replace(/https?:\/\/\S+|\?\S+/g, '[redacted]').slice(0, 160);
     for (const key of numberKeys) if (Number.isFinite(fields[key])) row[key] = fields[key];
     for (const key of booleanKeys) if (typeof fields[key] === 'boolean') row[key] = fields[key];
-    if (fields.deadlineAt === null) row.deadlineAt = null;
     if (/^media-\d+$/.test(fields.id || '')) row.id = fields.id;
     events.push(row); if (events.length > RECENT_LIMIT) { events.shift(); droppedEvents++; }
     // Successful segment traffic must not evict the recovery timeline.

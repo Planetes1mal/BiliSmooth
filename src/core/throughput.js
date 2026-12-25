@@ -52,5 +52,3 @@ export function create() {
   }
   return { record, snapshot };
 }
-const throughput = Object.freeze({ create });
-export default throughput;

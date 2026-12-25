@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import loadKernel from '../support/kernel-harness.js';
 import settings from '../../src/core/settings.js';
-import core from '../../src/core/routing-policy.js';
+import * as core from '../../src/core/routing-policy.js';
 import Kernel from '../../src/page/playback-kernel.js';
 const A = settings.candidatePool[0], B = settings.candidatePool[1];
 const media = (host = A) => `https://${host}/upgcxcode/1/video.m4s?sign=PRIVATE`;

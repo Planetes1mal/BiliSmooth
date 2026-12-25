@@ -29,8 +29,8 @@ function harness(options = {}) {
     setInterval: fn => { timers.set(++serial, { fn, interval: true }); return serial; }, clearInterval: id => timers.delete(id),
     setTimeout: (fn, delay) => { timers.set(++serial, { fn, at: clock + delay }); return serial; }, clearTimeout: id => timers.delete(id) });
   // A fake kernel: the session's only decision maker is replaced by a recorder of calls.
-  const createKernel = input => { kernelOptions = input; emit = input.onEvent; config = input.config; installedConfig = { ...config }; emit({ type: 'config', config });
-    return { setConfig(next) { calls.push('config'); config = next; emit({ type: 'config', config }); }, getState: () => kernelState,
+  const createKernel = input => { kernelOptions = input; emit = input.onEvent; config = input.config; installedConfig = { ...config };
+    return { setConfig(next) { calls.push('config'); config = next; }, getState: () => kernelState,
       getFlags: () => ({ needReload: !!kernelState.needReload, delivery: kernelState.delivery }),
       resetNetwork() { calls.push('reset'); }, retry() { calls.push('retry'); return true; }, rewriteUrl: value => value }; };
   const api = createSession({ scope, version: '2.8.3', createKernel });

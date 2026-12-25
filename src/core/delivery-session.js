@@ -17,7 +17,7 @@ export function create({ pool = settings.candidatePool } = {}) {
       const file = identity(track.url);
       if (!file) continue;
       const urls = new Map();
-      for (const raw of track.nativeUrls) {
+      for (const raw of track.urls) {
         const address = policy.describe(raw);
         if (identity(raw)?.key !== file.key || address.shared || address.live || !(upos(address.host) || address.international)) continue;
         if (!urls.has(address.host)) urls.set(address.host, raw);
@@ -47,7 +47,7 @@ export function create({ pool = settings.candidatePool } = {}) {
     const representation = get(raw);
     if (!representation) return null;
     if (representation.urls.has(host)) return representation.urls.get(host);
-    if (!hosts().includes(host) || !settings.isCdnHost(host)) return null;
+    if (!hosts().includes(host)) return null;
     const source = [...representation.urls].find(([issuedHost]) => upos(issuedHost));
     return source ? renderAddress(source[1], host) : null;
   }

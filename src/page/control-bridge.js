@@ -26,7 +26,7 @@ export function installControlBridge({ scope, runtime }) {
       }
       if (SAVING_COMMANDS.includes(message.action)) await runtime.flushSettings();
       const result = message.action === 'diagnostics' ? runtime.getDiagnostics() : runtime.getState();
-      if (attempted !== undefined) result.retryAttempted = result.routeApplied = attempted;
+      if (attempted !== undefined) result.retryAttempted = attempted;
       reply({ ok: true, result });
       if (attempted && message.action === 'reload') scope.setTimeout(() => scope.location.reload(), 100);
     } catch {

@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 import path from 'node:path';
 import settings from '../../src/core/settings.js';
-import migration from '../../src/core/settings-migration.js';
+import * as migration from '../../src/core/settings-migration.js';
 const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const flush = async () => { for (let i = 0; i < 100; i++) await Promise.resolve(); };
 function extension(initial = {}) {

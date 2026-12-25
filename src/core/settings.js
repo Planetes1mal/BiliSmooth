@@ -11,8 +11,7 @@ export const customHostsMax = 8;
 export const accents = Object.freeze(['blue', 'teal', 'green', 'orange', 'pink', 'graphite']);
 export const floatingEntryTypes = Object.freeze(['icon', 'buffer', 'speed', 'combined']);
 // Visual choices from earlier versions that still have a close equivalent; the rest fall back to the default.
-const legacyAccents = Object.freeze({ bili: 'blue', emerald: 'green', sunset: 'orange', peach: 'orange' });
-const legacyEntryTypes = Object.freeze({ 'status-logo': 'icon', logo: 'icon', status: 'icon' });
+const legacyAccents = Object.freeze({ emerald: 'green', sunset: 'orange', peach: 'orange' });
 // Schema 5 marks a record written after teal stopped being the default accent (see settings-migration.js).
 export const SCHEMA_VERSION = 5;
 export const defaults = Object.freeze({ schemaVersion: SCHEMA_VERSION, enabled: true, selection: 'auto', mode: 'bad-only',
@@ -47,7 +46,7 @@ function customList(list) {
 // Keeps only valid known fields of a partial settings object.
 export function patch(value) {
   const raw = value && typeof value === 'object' ? value : {}, result = {};
-  const input = { ...raw, accent: legacyAccents[raw.accent] || raw.accent, floatingEntryType: legacyEntryTypes[raw.floatingEntryType] || raw.floatingEntryType };
+  const input = { ...raw, accent: legacyAccents[raw.accent] || raw.accent };
   for (const key of ['enabled', 'portHeuristic', 'stallRecovery', 'startOnBest', 'rewriteAkamai', 'p2pGuard', 'showFloating'])
     if (typeof input[key] === 'boolean') result[key] = input[key];
   for (const [key, values] of Object.entries({ selection: ['auto', 'fixed'], mode: ['off', 'bad-only', 'force'],

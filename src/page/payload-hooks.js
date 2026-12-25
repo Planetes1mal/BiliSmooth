@@ -3,7 +3,7 @@
 import { createPolicy } from '../core/routing-policy.js';
 import { signalText } from './request-rules.js';
 
-export const PAYLOAD_GLOBALS = ['__playinfo__', '__INITIAL_STATE__', '__NEPTUNE_IS_MY_WAIFU__'];
+const PAYLOAD_GLOBALS = ['__playinfo__', '__INITIAL_STATE__', '__NEPTUNE_IS_MY_WAIFU__'];
 
 const { carriesMedia } = createPolicy();
 

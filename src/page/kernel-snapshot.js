@@ -27,5 +27,5 @@ export function createSnapshots({ document, wallNow, nativeFetch, config, active
   }
   const getFlags = () => ({ needReload: state.needReload, delivery: deliveryView() });
   const getState = () => ({ ...plainCopy(state), config: plainCopy(config()), session: sessionSnapshot() });
-  return { deliveryView, sessionSnapshot, getFlags, getState };
+  return { getFlags, getState };
 }

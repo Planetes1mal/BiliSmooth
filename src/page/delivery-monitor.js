@@ -13,10 +13,6 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
       paused: !!watchedVideo?.paused, seeking: !!watchedVideo?.seeking, ended: !!watchedVideo?.ended,
       hidden: !!document?.hidden, playhead: Number.isFinite(watchedVideo?.currentTime) ? watchedVideo.currentTime : null };
   }
-  function wallBuffer(evidence) {
-    if (!Number.isFinite(evidence?.buffer) || evidence.buffer < 0) return Infinity;
-    return evidence.buffer / (Number.isFinite(evidence.rate) && evidence.rate > 0 ? evidence.rate : 1);
-  }
   function onPlayerEvent(event) {
     log('player-event', { source: event.type, ...playerContext() });
     if (event.type === 'emptied') { ledger.clearMediaRequests(); race.stop(); }
@@ -46,7 +42,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
     const regret = lastSwitch && !lastSwitch.stalledAt && stalls.find(stall => stall.host === lastSwitch.toHost
       && stall.at >= lastSwitch.at && stall.at - lastSwitch.at <= C.SWITCH_VERIFY_MS);
     if (regret) {
-      lastSwitch.stalledAt = regret.at; ledger.noteStall(session.cid, lastSwitch.toHost, regret.at);
+      lastSwitch.stalledAt = regret.at; ledger.noteFailure(session.cid, lastSwitch.toHost, regret.at);
       log('switch-stalled', { host: lastSwitch.toHost, afterMs: regret.at - lastSwitch.at });
     }
     if ((regret || lastSwitch?.stalledAt > row.stallsHandledAt && wall - lastSwitch.stalledAt <= C.STALL_TRIGGER_WINDOW_MS || stalls.length >= C.STALL_TRIGGER_COUNT)
@@ -65,7 +61,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
         firstByteMs: request.firstByteAt === null ? null : request.firstByteAt - request.startedAt,
         rangeBytes, transferMs: request.firstByteAt === null ? 0 : at - request.firstByteAt, loadedBytes: request.bytes,
         goodputBps: rate, remainingMs: rate > 0 ? (rangeBytes - request.bytes) * 8000 / rate : Infinity,
-        bufferWallSeconds: wallBuffer(evidence), requiredBps: requiredBps * evidence.rate,
+        bufferWallSeconds: evidence.buffer / evidence.rate, requiredBps: requiredBps * evidence.rate,
         recent: { bytes: measured?.recentBytes || 0, elapsedMs: measured?.recentMs || 0, goodputBps: measured?.recentBps ?? null,
           behind: behindCount(measured?.paces, evidence.rate) },
         now: wallNow(), failedAt: row.failures.filter(failure => failure.host === request.host).map(failure => failure.at) });

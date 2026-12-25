@@ -52,7 +52,7 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
       const rect = video.getBoundingClientRect?.(), area = rect ? rect.width * rect.height : video.videoWidth * video.videoHeight;
       return (video.closest?.('.bpx-player-container,.bilibili-player,#bilibili-player') ? 1e10 : 0) + (area > 0 ? 1e8 : 0) + (!video.paused ? 1e7 : 0) + (area || 0);
     };
-    return [...document.querySelectorAll('video')].filter(video => video.isConnected !== false).sort((a, b) => weight(b) - weight(a))[0] || null;
+    return [...document.querySelectorAll('video')].sort((a, b) => weight(b) - weight(a))[0] || null;
   }
   // A new generation: the media source of the current video changed or a new player took over.
   function newGeneration(reason) {
@@ -124,7 +124,7 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
       frameHealth: playback === 'frozen' ? { ...health, state: 'frozen' } : health, readyState: player?.readyState ?? null,
       networkState: player?.networkState ?? null, errorCode: player?.error?.code ?? null,
       totalVideoFrames: quality?.totalVideoFrames ?? null, droppedVideoFrames: quality?.droppedVideoFrames ?? null };
-    sampledAt = time; observedAt = wallNow(); meta.refresh(player, mediaGeneration);
+    sampledAt = time; observedAt = wallNow(); meta.refresh(player);
     startup.observe(time, quality, { player, healthy: active() && playback === 'playing' && current.frameHealth.state === 'healthy', availability, frameSource: current.frameHealth.source });
     speed.calculate(time, !!player && !suspended && scope.navigator?.onLine !== false);
     if (needsFrameCallback()) measureFrames(); else cancelFrames();
@@ -141,10 +141,10 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
     // Recent stall starts (wall time) for the kernel's stall trigger; seeking and startup grace never start one.
     const stalls = [...episodes.episodes().slice(-12), episodes.active()].filter(Boolean)
       .map(episode => ({ at: episode.startedAt, kind: episode.kind, buffer: episode.buffer ?? null, host: episode.fromHost || null }));
-    return { player, sampledAt, frameHealth: { ...current.frameHealth }, playback: current.playback, buffer: bufferSeconds(),
+    return { player, sampledAt, buffer: bufferSeconds(),
       rate: player?.playbackRate || 1, mediaGeneration, startupPending: startup.pending(player), stalls };
   }
-  return { bind, refresh, observeEpisode, onVisibilityChange, suspend, resume, evidence, active, bufferSeconds, bufferWallSeconds,
+  return { bind, refresh, observeEpisode, onVisibilityChange, suspend, resume, evidence, bufferSeconds, bufferWallSeconds,
     player: () => player, current: () => current, availability: () => availability, generation: () => mediaGeneration,
-    suspended: () => suspended, sampledAt: () => sampledAt, observedAt: () => observedAt, inGrace: () => now() < graceUntil };
+    suspended: () => suspended, observedAt: () => observedAt };
 }
