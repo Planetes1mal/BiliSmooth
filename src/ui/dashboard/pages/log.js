@@ -66,7 +66,7 @@ export function createLog(section, app) {
     const list = latest();
     if (language !== app.lang) { language = app.lang; for (const node of nodes.values()) node.remove(); nodes.clear(); fresh = true; }
     const same = list.length === shown.length && list.every((row, index) => row.id === shown[index].id);
-    if (fresh || !list.length) { commit(list, false); fresh = false; }
+    if (fresh || !list.length) { commit(list, false); fresh = !connected; }
     else if (!same) {
       const known = new Set(shown.map(row => row.id));
       if (viewport.scrollTop > 2) waiting = list.filter(row => !known.has(row.id)).length;

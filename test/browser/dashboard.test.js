@@ -28,7 +28,7 @@ after(async () => { await browser?.close(); });
 // Runs in the page: answers like content.js/background.js and records every message.
 function install({ version, state, config, tabs }) {
   const clone = value => JSON.parse(JSON.stringify(value));
-  const fx = window.fx = { calls: [], reloads: [], config: { ...config }, failConfig: false, version, tabs };
+  const fx = window.fx = { calls: [], reloads: [], config: { ...config }, state, failConfig: false, version, tabs };
   const reply = () => {
     const now = Date.now(), fresh = state.lastMbps === null ? {} : { speedObservedAt: now, lastTransferAt: now };
     return { ok: true, result: { ...clone(state), ...fresh, version: fx.version, observedAt: now, sampledAt: now, config: clone(fx.config) } };
@@ -57,8 +57,8 @@ function install({ version, state, config, tabs }) {
   };
 }
 
-async function open(t, { overrides = {}, settings = {}, tabs, hash = 'overview', colorScheme = 'light', expect = 'connected' } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme, reducedMotion: 'reduce' });
+async function open(t, { overrides = {}, settings = {}, tabs, hash = 'overview', colorScheme = 'light', reducedMotion = 'reduce', prepare, expect = 'connected' } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme, reducedMotion });
   const page = await context.newPage(), errors = [];
   page.setDefaultTimeout(5000);
   page.on('pageerror', error => errors.push(error.message));
@@ -70,6 +70,7 @@ async function open(t, { overrides = {}, settings = {}, tabs, hash = 'overview',
     const type = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml' }[path.extname(file)];
     return route.fulfill({ body: await fs.readFile(file), contentType: type });
   });
+  if (prepare) await context.addInitScript(prepare);
   await context.addInitScript(install, { version, state: { ...state, ...overrides }, config: { ...config, ...settings },
     tabs: tabs ?? [{ id: 41, windowId: 1, active: false, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/' }] });
   await page.goto(`${origin}/control/index.html${tabs?.length === 0 ? '' : '?tab=41'}#${hash}`);
@@ -211,6 +212,18 @@ test('a background save that ends after the tab answers again keeps the tab stat
   await page.waitForFunction(() => fx.config.theme === 'dark');
   await page.waitForTimeout(100);
   assert.equal(await page.evaluate(() => typeof BiliSmoothView.getSnapshot()?.media), 'object', 'the snapshot is still the tab state');
+});
+
+test('opening the Log page shows the existing rows at once and fades in only a new record', async t => {
+  const now = Date.now(), row = seq => ({ seq, at: now - 60000 + seq * 1000, type: 'race', reason: 'started', host: cos });
+  const page = await open(t, { hash: 'logs', reducedMotion: 'no-preference', overrides: { events: Array.from({ length: 30 }, (_, seq) => row(seq)) },
+    prepare: () => { const animate = Element.prototype.animate; window.faded = new Set();
+      Element.prototype.animate = function (...args) { if (this.matches('.loglist [role=listitem], .loglist .ent')) faded.add(this); return animate.apply(this, args); }; } });
+  await page.waitForFunction(() => document.querySelectorAll('.loglist .ent').length === 30);
+  assert.equal(await page.evaluate(() => faded.size), 0, 'rows that were already there');
+  await page.evaluate(next => fx.state.events.push(next), row(31));
+  await page.waitForFunction(() => document.querySelectorAll('.loglist .ent').length === 31);
+  assert.equal(await page.evaluate(() => faded.size), 1, 'the new record');
 });
 
 test('custom hosts, blocked videos and the entry preview read as in the floating control', async t => {
