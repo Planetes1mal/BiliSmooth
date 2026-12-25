@@ -17,15 +17,14 @@ export function installFetchHook({ scope, json, parse, stringify, active, isDisp
       if (metric.initiatorType && metric.initiatorType !== 'fetch') continue;
       const group = [...pending.values()].filter(item => item.token.url === metric.name && metric.startTime >= item.token.startedAt - 3 && metric.startTime <= item.token.startedAt + 20);
       if (group.length > 1) {
-        for (const item of group) { removeFetch(item); transfer(item.token, { outcome: 'unverified', evidence: 'resource-timing', evidenceReason: 'ambiguous-request', status: item.status || 0 }); }
+        for (const item of group) { removeFetch(item); transfer(item.token, { outcome: 'unverified', status: item.status || 0 }); }
       } else if (group.length === 1) {
         const item = group[0];
         if (!item.response) { item.metric = metric; continue; }
         removeFetch(item);
         const bytes = Math.max(0, Number(metric.encodedBodySize) || 0);
         transfer(item.token, { status: item.status, responseUrl: item.response.url || '', bytes,
-          elapsedMs: Math.max(0, metric.responseEnd - metric.startTime), outcome: 'unverified', complete: false,
-          evidence: 'resource-timing', evidenceReason: bytes ? 'passive-transfer' : 'unexposed-timing' });
+          elapsedMs: Math.max(0, metric.responseEnd - metric.startTime), outcome: 'unverified', complete: false });
       }
     }
   }

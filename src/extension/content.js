@@ -53,7 +53,7 @@
     const serial = ++revision;
     writes = writes.catch(() => {}).then(async () => {
       try {
-        cached = await authority('patch', message.patch || message.config); loaded = true;
+        cached = await authority('patch', message.patch); loaded = true;
         post({ __bilismoothConfig: 'saved', id: message.id, ok: true });
         // Unchanged writes have no storage event to complete the startup handshake.
         if (serial === revision) push();

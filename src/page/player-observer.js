@@ -138,10 +138,10 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
     // Recent stall starts (wall time) for the kernel's stall trigger; seeking and startup grace never start one.
     const stalls = [...episodes.episodes().slice(-12), episodes.active()].filter(Boolean)
       .map(episode => ({ at: episode.startedAt, kind: episode.kind, buffer: episode.buffer ?? null, host: episode.fromHost || null }));
-    return { player, sampledAt, frameHealth: { ...current.frameHealth }, playback: current.playback, buffer: bufferSeconds(),
+    return { player, sampledAt, buffer: bufferSeconds(),
       rate: player?.playbackRate || 1, mediaGeneration, startupPending: startup.pending(player), stalls };
   }
-  return { bind, refresh, observeEpisode, onVisibilityChange, suspend, resume, evidence, active, bufferSeconds, bufferWallSeconds,
+  return { bind, refresh, observeEpisode, onVisibilityChange, suspend, resume, evidence, bufferSeconds, bufferWallSeconds,
     player: () => player, current: () => current, availability: () => availability, generation: () => mediaGeneration,
-    suspended: () => suspended, sampledAt: () => sampledAt, observedAt: () => observedAt, inGrace: () => now() < graceUntil };
+    suspended: () => suspended, observedAt: () => observedAt };
 }

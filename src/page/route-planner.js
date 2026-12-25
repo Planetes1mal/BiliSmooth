@@ -15,7 +15,7 @@ export function createRouter({ config, policy, delivery, ledger, history, state,
     let original; try { original = plainCopy(value); } catch { original = null; }
     const prepared = policy().prepare(value);
     preparedPayloads.add(prepared.value);
-    record(prepared.rewrites, source); emit({ type: 'payload', source, original, prepared: prepared.value, payload: prepared.value });
+    record(prepared.rewrites, source); emit({ type: 'payload', source, original, prepared: prepared.value });
     return prepared;
   }
   const measurable = facts => facts.media && (facts.distribution || facts.international) && !facts.shared && !facts.live && !facts.scheduler && !facts.relaySource;
@@ -45,11 +45,11 @@ export function createRouter({ config, policy, delivery, ledger, history, state,
         host = fragment.host && !fragment.failedHosts.has(fragment.host) ? fragment.host
           : row.runnerUp && !fragment.failedHosts.has(row.runnerUp) ? row.runnerUp : null;
         const url = host && delivery.addressForHost(raw, host);
-        return { original: raw, url: url || raw, changed: !!url && url !== raw, reason: 'fragment-retry', targetHost: host };
+        return { original: raw, url: url || raw, changed: !!url && url !== raw, reason: 'fragment-retry' };
       }
       const url = host && delivery.addressForHost(raw, host);
       const reason = host === session.startHost && !fragment?.host && !row.switches.length ? 'history-start' : 'measured-route';
-      if (url) return { original: raw, url, changed: url !== raw, reason, targetHost: host };
+      if (url) return { original: raw, url, changed: url !== raw, reason };
     }
     return policy().route(raw);
   }

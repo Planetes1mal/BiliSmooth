@@ -113,6 +113,5 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
   }
   function markHidden() { for (const request of mediaRequests.values()) request.hiddenOverlap = true; }
   return { retained, fragmentKey, fragmentState, noteHostFailure, noteStall, beginRequest, reportTransfer, clearMediaRequests, raceableRequest,
-    measurementFor, measurements, mediaRequests, resetNetwork, markHidden, epoch: () => networkEpoch,
-    generation: () => mediaGeneration };
+    measurementFor, measurements, mediaRequests, resetNetwork, markHidden, epoch: () => networkEpoch };
 }

@@ -42,7 +42,7 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
     if (!event || typeof event !== 'object') return;
     switch (event.type) {
       case 'payload':
-        sync.markPayloadObserved(); catalog.collect(event.original); catalog.collect(event.prepared || event.payload);
+        sync.markPayloadObserved(); catalog.collect(event.original); catalog.collect(event.prepared);
         startup.mark('firstPlayinfoAt'); log('playinfo', { source: event.source }); return;
       case 'config': sync.adopt(event.config); return;
       case 'request': transfers.onRequest(event); return;

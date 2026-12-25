@@ -44,7 +44,7 @@ export function createSettingsSync({ scope, wallNow, clone, log, notify, onConfi
     record.promise = new Promise(resolve => { record.resolve = resolve; });
     record.timer = scope.setTimeout(() => finishSave(id, false, 'storage-ack-timeout'), SAVE_TIMEOUT_MS);
     pendingSaves.set(id, record); latestSave = record; settingsSave = { status: 'pending' };
-    scope.postMessage({ __bilismoothConfig: 'save', config: clone(config), patch: record.patch, id }, scope.location.origin);
+    scope.postMessage({ __bilismoothConfig: 'save', patch: record.patch, id }, scope.location.origin);
     notify();
   }
   // Resolves when the latest save is acknowledged; rejects with the storage error.

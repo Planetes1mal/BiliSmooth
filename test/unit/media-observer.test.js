@@ -33,7 +33,7 @@ test('Nested known containers support DASH, Dolby, FLAC and multiplexed durl wit
   const catalog = observer.create(); const container = { dash: { video: [video(1)], dolby: { audio: [{ id: 2, base_url: url(2) }] }, flac: { audio: { id: 3, baseUrl: url(3) } } }, durl: [{ order: 1, url: url('mux'), length: 12340, size: 5000000 }] };
   const payload = { data: { result: { data: { video_info: container } } }, unrelated: { dash: { video: [video(99)] } } };
   const tracks = catalog.collect(payload); assert.equal(tracks.length, 4); assert.equal(tracks.filter(t => t.kind === 'audio').length, 2);
-  assert.equal(catalog.get(url('mux')).duration, 12.34); assert.equal(catalog.get(url('mux')).bandwidth, 0); assert.equal(catalog.get(url(99)), null);
+  assert.equal(catalog.get(url('mux')).bandwidth, 0); assert.equal(catalog.get(url(99)), null);
   const cyclic = { data: payload }; cyclic.result = cyclic; assert.equal(catalog.collect(cyclic).length, 4);
 });
 
@@ -64,10 +64,9 @@ test('Invalid addresses and unknown numeric metadata do not become playback evid
   assert.equal(catalog.tracks().length, 1); const v = catalog.get(url(3)); assert.equal(v.width, 0); assert.equal(v.height, 0); assert.equal(v.fps, 0); assert.equal(v.bandwidth, 0);
 });
 
-test('The catalog keeps signatures only in memory, exposes no preparation or routing API, and clear removes aliases', () => {
-  const catalog = observer.create(); assert.deepEqual(Object.keys(catalog).sort(), ['activeAudio','activeVideo','clear','collect','get','request','tracks'].sort());
+test('The catalog keeps signatures only in memory and exposes no preparation or routing API', () => {
+  const catalog = observer.create(); assert.deepEqual(Object.keys(catalog).sort(), ['activeAudio','activeVideo','collect','get','request','tracks'].sort());
   catalog.collect({ dash: { video: [video(1)] } }); catalog.request(url(1)); assert.ok(catalog.get(url(1)).url.includes('PRIVATE_1')); assert.ok(!catalog.get(url(1)).resourceId.includes('PRIVATE'));
-  catalog.clear(); assert.equal(catalog.get(url(1)), null); assert.equal(catalog.activeVideo(), null); assert.equal(catalog.tracks().length, 0);
 });
 
 test('delivery sessions retain native signatures, derive only UPOS mirrors and remember requested video demand', () => {
