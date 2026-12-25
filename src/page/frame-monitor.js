@@ -118,7 +118,7 @@ export function create() {
     if (age >= thresholdMs()) return result('unknown', now, 'clock-not-advancing');
     return result(consecutive >= 2 ? 'healthy' : 'unknown', now);
   }
-  return { reset, frame, sample };
+  return { reset, frame, sample, steady: () => consecutive >= 2 };
 }
 export const constants = Object.freeze({ BASE_FREEZE_MS, MAX_SAMPLE_GAP_MS });
 const frameMonitor = Object.freeze({ create, constants });

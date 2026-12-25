@@ -37,9 +37,9 @@ function harness(options = {}) {
   installControlBridge({ scope, runtime: api });
   const message = data => scope.emit('message', { source: scope, origin: scope.location.origin, data });
   return { scope, api, emit, calls, messages, store, video, document, installedConfig, kernelState, kernelOptions,
-    setPlayers(next) { players = next; },
+    setPlayers(next) { players = next; }, pendingFrames: () => callbacks.size,
     presentFrame(ms, metadata, callbackAt = null) { clock += ms; video.currentTime = metadata.mediaTime; const pending = [...callbacks.values()]; callbacks.clear(); for (const fn of pending) fn(callbackAt ?? clock, metadata); },
-    message, advance(ms) { clock += ms; for (const [id, timer] of [...timers]) { if (timer.interval) timer.fn(); else if (timer.at <= clock) { timers.delete(id); timer.fn(); } } }, reloads: () => reloads };
+    message, advance(ms, tick = true) { clock += ms; for (const [id, timer] of [...timers]) { if (timer.interval) { if (tick) timer.fn(); } else if (timer.at <= clock) { timers.delete(id); timer.fn(); } } }, reloads: () => reloads };
 }
 
 test('compact snapshot reads cached observations and delivery flags without constructing session records', () => {
@@ -557,6 +557,46 @@ test('first compositor submission can be observed before play while explicit pau
   paused.video.emit('pause'); paused.presentFrame(50, { presentedFrames: 1, mediaTime: 0 });
   assert.equal(paused.api.getState().startup.firstPresentedFrameAt, null);
   assert.equal(paused.api.getState().startup.phase, 'paused'); assert.deepEqual(h.calls, []);
+});
+
+function framePlayer() {
+  const h = harness({ rvfc: true, video: { currentTime: 0, playbackRate: 1 } });
+  let count = 0;
+  const present = ms => h.presentFrame(ms, { presentedFrames: ++count, mediaTime: h.video.currentTime + ms / 1000 });
+  return { h, present, health: () => h.api.getViewState().media.frameHealth.state };
+}
+
+test('healthy playback samples presented frames every 250 ms and after every tick', () => {
+  const { h, present, health } = framePlayer();
+  for (let i = 0; i < 2; i++) { present(20); assert.equal(h.pendingFrames(), 1, 'an unproven picture is watched on every frame'); }
+  present(20); assert.equal(h.pendingFrames(), 0);
+  h.advance(249, false); assert.equal(h.pendingFrames(), 0);
+  h.advance(1, false); assert.equal(h.pendingFrames(), 1);
+  for (let i = 0; i < 15; i++) present(16);
+  assert.equal(h.pendingFrames(), 0);
+  h.advance(1); assert.equal(h.pendingFrames(), 1); assert.equal(health(), 'healthy');
+  present(16); assert.equal(h.pendingFrames(), 0);
+  h.video.emit('seeked'); assert.equal(h.pendingFrames(), 1, 'a seek drops the delay together with the old evidence');
+  present(20); assert.equal(h.pendingFrames(), 1); h.advance(250, false); assert.equal(h.pendingFrames(), 1);
+});
+
+test('a frame returning after a gap is followed by the very next frame even while the last tick was healthy', () => {
+  const { h, present, health } = framePlayer();
+  for (let i = 0; i < 3; i++) present(20);
+  h.advance(1100); assert.equal(health(), 'healthy');
+  present(100); assert.equal(health(), 'healthy'); assert.equal(h.pendingFrames(), 1);
+  present(20); assert.equal(h.pendingFrames(), 0);
+  h.advance(10); assert.equal(health(), 'healthy');
+});
+
+test('a picture frozen for less than two seconds is not counted when its last frames fell between samples', () => {
+  const { h, present } = framePlayer();
+  for (let i = 0; i < 3; i++) present(20);
+  h.advance(10); present(20); h.advance(10);
+  for (let i = 0; i < 10; i++) present(20);
+  const run = ms => { h.video.currentTime += ms / 1000; h.advance(ms); return h.api.getState(); };
+  run(800); assert.equal(run(1000).counters.frameStalls, 0);
+  const state = run(1000); assert.equal(state.media.playback, 'frozen'); assert.equal(state.counters.frameStalls, 1);
 });
 
 test('a queued rVFC timestamp behind the latest observation does not erase established presentation evidence', () => {
