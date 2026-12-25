@@ -1,5 +1,3 @@
-// Headless harness: a fake window scope with a controllable clock, timers, storage, XHR and fetch,
-// running the real kernel (and optionally the real session) through dependency injection.
 import emitter from './emitter.cjs';
 import { createKernel } from '../../src/page/playback-kernel.js';
 import { createSession } from '../../src/page/session.js';
@@ -25,7 +23,7 @@ export default function load(options = {}) {
       emitter(this); this.headers = {}; this.responseHeaders = { 'content-type': 'video/mp4' };
       this.status = 0; this.responseType = ''; this.readyState = 0; this.timeout = 0; this.text = '';
     }
-    open(method, url, ...args) { this.method = method; this.url = this.responseURL = String(url); this.openArgs = [method, url, ...args]; this.readyState = 1; }
+    open(method, url, ...args) { this.method = method; this.url = this.responseURL = String(url); this.openArgs = [method, url, ...args]; this.headers = {}; this.readyState = 1; }
     setRequestHeader(name, value) { this.headers[name] = value; }
     getResponseHeader(name) { return this.responseHeaders[name.toLowerCase()] || null; }
     get responseText() { if (this.responseType && this.responseType !== 'text') throw new DOMException('Invalid response type', 'InvalidStateError'); return this.text; }

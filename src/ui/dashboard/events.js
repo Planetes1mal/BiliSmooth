@@ -1,6 +1,3 @@
-// Log rows in words: each recent event (src/page/event-log.js) gets a category, a title and a detail.
-// Routine traffic the user cannot act on (request starts, player bookkeeping) stays in the
-// diagnostics export only.
 import { serverName, size } from '../shared/format.js';
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
@@ -11,7 +8,6 @@ const playerEvents = { playing: ['playback', 'eventPlaying'], pause: ['playback'
   waiting: ['playback', 'eventBuffering'], stalled: ['playback', 'eventBuffering'], ended: ['playback', 'ended'], error: ['problem', 'error'] };
 const skipped = new Set(['request', 'waiting-cleared', 'playinfo']);
 
-// { category, title, detail } for one event row, or null when the row is routine.
 export function describe(row, t, lang) {
   const name = host => serverName(host, lang);
   const parts = [], add = value => { if (value !== null && value !== undefined && value !== '') parts.push(value); };
@@ -58,8 +54,6 @@ export function describe(row, t, lang) {
   return { category, title: t(title), detail: parts.join(SPACE) };
 }
 
-// Rows for the list, newest first, with stable ids. The page and the kernel both report some player
-// events; an identical one within 250 ms is shown once. `notable` drops ordinary segment downloads.
 export function rows(events, { filter = 'all', t, lang, limit = Infinity, notable = false } = {}) {
   const wanted = FILTERS[filter] ?? null, result = [];
   let previous = null;
@@ -68,7 +62,6 @@ export function rows(events, { filter = 'all', t, lang, limit = Infinity, notabl
     previous = row;
     const text = describe(row, t, lang);
     if (!text || (wanted && text.category !== wanted)) continue;
-    // Overview shows what changed playback: completed or cancelled downloads are left to the Log page.
     if (notable && row.type === 'transfer' && text.category !== 'problem') continue;
     result.push({ id: `${row.seq ?? ''}:${row.at}:${row.type}`, at: row.at, ...text });
   }

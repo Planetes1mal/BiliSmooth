@@ -1,4 +1,3 @@
-// Passive playinfo metadata catalog. Signed addresses are held in memory and never rewritten or persisted.
 const containerKeys = ['data', 'result', 'video_info', 'playinfo'];
 const MAX_URLS = 32, MAX_URL_LENGTH = 16384, MAX_CONTAINERS = 128, MAX_INPUT_TRACKS = 1024;
 function parsed(raw) {
@@ -11,8 +10,6 @@ function parsed(raw) {
 function aliasesOf(raw) {
   const url = parsed(raw); if (!url) return [];
   const aliases = [raw, url.href];
-  // Lookup only: a player's HTTPS upgrade still identifies the observed HTTP address.
-  // The supplied address and payload remain byte-for-byte unchanged.
   if (url.protocol === 'http:') { url.protocol = 'https:'; aliases.push(url.href); }
   return aliases;
 }

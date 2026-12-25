@@ -1,5 +1,3 @@
-// Store media made from the real UI: node scripts/store.mjs <artwork|capture|demo> [args].
-// Listing text, privacy fields and the upload tool live in local/store/ (see the store-assets skill).
 import { dispatch } from './lib/entry.mjs';
 
 const commands = {

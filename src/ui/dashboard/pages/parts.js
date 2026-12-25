@@ -1,16 +1,13 @@
-// Controls the pages share: segmented choices, switches, setting rows, the server select and log rows.
 import { clock } from '../../shared/format.js';
 import { icon } from '../../shared/icons.js';
 import { serverChoice } from '../../shared/playback.js';
 import { h } from '../dom.js';
 
 export const T = key => h('span', { 'data-t': key });
-// The unit after a count ("次" in Chinese, nothing in English).
 export const unitOf = t => t('times', { n: '' }).trim();
 export const modeKey = config => ({ auto: 'automatic', default: 'biliDefault' })[serverChoice(config)] || 'fixedGroup';
 
 let groups = 0;
-// Native radios styled as one segmented control. options: [[value, key or { text }]].
 export function segmented(options, onPick, label) {
   const name = 'seg' + ++groups;
   const node = h('div.seg', { role: 'radiogroup', 'data-t-label': label });
@@ -21,18 +18,15 @@ export function segmented(options, onPick, label) {
   });
   return { node, set(value) { for (const input of inputs) input.checked = input.value === value; } };
 }
-// A checkbox drawn as a switch.
 export function toggle(label, onPick) {
   const input = h('input.switch', { type: 'checkbox', role: 'switch', 'data-t-label': label, onchange: () => onPick(input.checked) });
   return input;
 }
-// A settings row: name (and a short qualifier) on the left, the control on the right.
 export function line(key, control, detail) {
   const words = detail ? h('div', h('b', { 'data-t': key }), h('small', { 'data-t': detail })) : h('b', { 'data-t': key });
   return h('div.line', words, control);
 }
 
-// The server choice as a native select: Automatic, Bilibili default, then each server.
 export function serverSelect(app) {
   const select = h('select', { 'data-t-label': 'server', onchange: () => app.choose(select.value) });
   const node = h('span.select', select);
@@ -51,7 +45,6 @@ export function serverSelect(app) {
   return { node, render };
 }
 
-// One log row; `kind` is 'ev' (Overview) or 'ent' (Log).
 export function eventRow(row, category, kind) {
   const chip = { playback: '.p', problem: '.e' }[row.category] || '';
   return h('div.' + kind + (row.category === 'problem' ? '.bad' : ''), { role: 'listitem' },

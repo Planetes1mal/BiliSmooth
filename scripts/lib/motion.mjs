@@ -3,7 +3,6 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const root = fileURLToPath(new URL('../..', import.meta.url));
-// Bundles the Motion runtime into src/ui/motion-runtime.js and refreshes its license file.
 export async function buildMotion() {
   const result = await build({ absWorkingDir: root, entryPoints: ['src/ui/motion-entry.js'], bundle: true,
     format: 'iife', platform: 'browser', target: ['chrome120'], minify: true, write: false, metafile: true,

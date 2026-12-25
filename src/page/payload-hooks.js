@@ -1,5 +1,3 @@
-// Prepares playinfo payloads the page receives outside network calls: JSON.parse results
-// and the page globals the player reads at startup.
 import { createPolicy } from '../core/routing-policy.js';
 import { signalText } from './request-rules.js';
 

@@ -1,5 +1,3 @@
-// The floating control against a local stand-in for a Bilibili video page and a stubbed runtime contract.
-// The control is bundled from source the same way scripts/build.mjs does it.
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

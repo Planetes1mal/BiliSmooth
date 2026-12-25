@@ -1,4 +1,3 @@
-// Standalone local VP8/Opus fixture generator; no runtime or archived implementation is loaded.
 'use strict';
 const fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
 const { chromium } = require('playwright');

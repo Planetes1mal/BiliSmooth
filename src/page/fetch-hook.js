@@ -1,5 +1,3 @@
-// Wraps window.fetch: routes media addresses, reports request lifecycles and prepares textual
-// playinfo responses. Media bodies are never read or cloned.
 import { readUrl, textual, relevant, signalText } from './request-rules.js';
 
 export function installFetchHook({ scope, json, parse, stringify, active, route, begin, transfer, transform }) {
@@ -10,7 +8,6 @@ export function installFetchHook({ scope, json, parse, stringify, active, route,
     pending.delete(entry.token.id);
     entry.signal?.removeEventListener('abort', entry.aborted);
   }
-  // Resource timing is the only byte evidence for a fetch whose body the page consumes itself.
   function processTiming(entries) {
     for (const metric of entries) {
       if (metric.initiatorType && metric.initiatorType !== 'fetch') continue;

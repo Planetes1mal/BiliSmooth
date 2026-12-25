@@ -30,7 +30,6 @@
     video.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none';
     document.body.append(video);
     video.addEventListener('loadeddata', async () => {
-      // Decode the first frame, then wait paused at zero until the clip's moment comes.
       const first = new Promise(done => video.requestVideoFrameCallback(done));
       await video.play(); await first; video.pause();
       resolve(video);
@@ -40,8 +39,6 @@
   });
   const loadImage = url => new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = reject; image.src = url; });
 
-  // The recordings sit in a fixed frame; the camera moves inside it. Below the frame: one caption per scene and the
-  // footage credit. Coordinates in the timeline belong to the unscaled 1280 × 800 tab.
   function createScene({ videos, offsets, timeline, brand, width, height }) {
     const sourceWidth = 1280, sourceHeight = 800;
     const frame = { width: width * 1200 / 1440, height: width * 1200 / 1440 * sourceHeight / sourceWidth, radius: width / 90 };
@@ -108,7 +105,6 @@
     const draw = time => {
       const cut = timeline.cuts.find(item => time >= item.from && time < item.to) || timeline.cuts.at(-1);
       const video = videos[cut.source];
-      // The pointer and camera follow the frame on screen: the clip's own position, not the render clock.
       const local = video.paused && !video.ended ? time : video.currentTime + offsets[cut.source];
       const camera = timeline.tracks[cut.track].camera;
       const view = interpolate(camera, local, { scale: 1, x: sourceWidth / 2, y: sourceHeight / 2 });
@@ -130,12 +126,6 @@
     return { draw };
   }
 
-  /**
-   * sources: [{ id, url, offset }] — each clip starts at `offset` seconds on the timeline.
-   * timeline: { duration, cuts: [{ source, track, from, to }], captions: [{ from, to, text }], credit,
-   *   tracks: { [source]: { pointer: [{ time, x, y, pressed? }], camera: [{ time, scale, x, y }] } }
-   * The render clock is the wall clock. Clips play from their start without seeking (recorder MP4s seek unreliably).
-   */
   window.renderDemo = async ({ sources, timeline, brandURL, lang, outputWidth, outputHeight, bitrate }) => {
     document.documentElement.lang = lang;
     const mimeType = 'video/mp4;codecs=avc1.42002a';
@@ -173,7 +163,6 @@
         requestAnimationFrame(tick);
       });
       Object.values(videos).forEach(video => video.pause());
-      // Keep the last frame available to the encoder before closing it.
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       recorder.stop();
       await stopped;

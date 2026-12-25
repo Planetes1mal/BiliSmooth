@@ -1,5 +1,3 @@
-// Native MV3 lifecycle coverage. Never replaces video clocks, readiness, ranges,
-// compositor callbacks or visibility properties with simulated getters.
 'use strict';
 const fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
 const { chromium } = require('playwright');
@@ -191,7 +189,6 @@ async function qualityFixture(context) {
     await dashboard.close();
 
     await page.evaluate(() => BiliSmoothRuntime.setConfig({ selection: 'auto' }));
-    // "Reset network records" starts no probe: a non-Range media request after the reset would be one.
     const beforeReset = network.length; await page.evaluate(() => BiliSmoothRuntime.resetNetwork()); await delay(600);
     const probes = network.slice(beforeReset).filter(row => !row.range);
     delayMedia = true; await page.evaluate(() => { lifecycle.pending = lifecycle.play('network', { transport: 'fetch' }); });

@@ -1,4 +1,3 @@
-// Unit observations only: simulated player state is never claimed as real playback evidence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import emitter from '../support/emitter.cjs';
@@ -28,7 +27,6 @@ function harness(options = {}) {
     postMessage: message => messages.push(JSON.parse(JSON.stringify(message))),
     setInterval: fn => { timers.set(++serial, { fn, interval: true }); return serial; }, clearInterval: id => timers.delete(id),
     setTimeout: (fn, delay) => { timers.set(++serial, { fn, at: clock + delay }); return serial; }, clearTimeout: id => timers.delete(id) });
-  // A fake kernel: the session's only decision maker is replaced by a recorder of calls.
   const createKernel = input => { kernelOptions = input; emit = input.onEvent; config = input.config; installedConfig = { ...config };
     return { setConfig(next) { calls.push('config'); config = next; }, getState: () => kernelState,
       getFlags: () => ({ needReload: !!kernelState.needReload, delivery: kernelState.delivery }),
@@ -613,12 +611,10 @@ test('a queued rVFC timestamp behind the latest observation does not erase estab
   h.presentFrame(20, { presentedFrames: 2, mediaTime: 0.03 });
   h.presentFrame(20, { presentedFrames: 3, mediaTime: 0.05 });
   assert.equal(h.api.getState().media.frameHealth.state, 'healthy');
-  h.advance(5); // A state sample at 100055 runs before the queued compositor callback.
+  h.advance(5);
   h.presentFrame(2, { presentedFrames: 4, mediaTime: 0.06 }, 100054);
   assert.equal(h.api.getState().media.frameHealth.state, 'healthy',
     'the callback was observed at 100057; its render timestamp of 100054 is not a local clock rollback');
-  // Native captureStream stopped both frame production and video time in the lifecycle report.
-  // This fixture verifies that retained evidence describes that condition, not an advancing-clock CDN freeze.
   for (let i = 0; i < 5; i++) h.advance(1000);
   const s = h.api.getState();
   assert.equal(h.video.currentTime, 0.06);

@@ -1,4 +1,3 @@
-// Inline icons (Tabler, MIT; see control/tabler-LICENSE.txt) and the brand mark. Stroke icons inherit currentColor.
 import logo from '../icon.svg';
 
 const paths = {
@@ -21,8 +20,6 @@ const paths = {
 export function icon(name, className = 'ic') {
   return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
 }
-// The brand tile (src/ui/icon.svg, coloured by --accent and --ink) and the bare mark in currentColor.
 export const brand = logo.replace(/<title>[\s\S]*?<\/title>/, '').replace('<svg', '<svg class="brand-tile" aria-hidden="true"');
 export const mark = '<svg class="mk" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">' + (logo.match(/<g[^>]*>([\s\S]*?)<\/g>/)?.[1] || '') + '</svg>';
-// Five bars that read as "playing".
 export const wave = '<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>';

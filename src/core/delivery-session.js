@@ -1,4 +1,3 @@
-// Per-video delivery metadata: representations, issued hosts and demand. Signed addresses stay in memory; snapshots contain hosts only.
 import { create as createCatalog } from './media-observer.js';
 import { createPolicy, addressForHost as renderAddress } from './routing-policy.js';
 import settings from './settings.js';
@@ -8,7 +7,6 @@ function identity(raw) {
   const key = raw.split(/[?#]/)[0].split('/').at(-1), match = /^(\d+)[-_].*\.(?:m4s|mp4|flv)$/i.exec(key);
   return match ? { cid: match[1], key } : null;
 }
-// pool: the hosts a signed UPOS address may be rendered on (built-in and user-added), or a function returning them.
 export function create({ pool = settings.candidatePool } = {}) {
   const catalog = createCatalog(), policy = createPolicy(), sessions = new Map(), hosts = typeof pool === 'function' ? pool : () => pool;
   let currentCid = null;
@@ -51,7 +49,6 @@ export function create({ pool = settings.candidatePool } = {}) {
     const source = [...representation.urls].find(([issuedHost]) => upos(issuedHost));
     return source ? renderAddress(source[1], host) : null;
   }
-  // Every host the representation of `raw` can be fetched from: issued addresses first, then the pool.
   function candidates(raw) {
     const representation = get(raw);
     return representation ? [...new Set([...representation.urls.keys(), ...hosts()])].filter(host => addressForHost(raw, host)) : [];

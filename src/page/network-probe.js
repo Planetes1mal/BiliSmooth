@@ -1,5 +1,3 @@
-// Bounded race measurement: fetches the same Range from each challenger without cookies.
-// A race reports evidence; it never picks a route.
 import { constants as C } from '../core/delivery-policy.js';
 
 export async function race(options) {

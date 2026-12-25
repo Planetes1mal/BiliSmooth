@@ -1,4 +1,3 @@
-// The Servers page quality label: which of the current video's qualities a measured speed likely covers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Delivery from '../../src/core/delivery-session.js';

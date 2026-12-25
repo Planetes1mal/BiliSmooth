@@ -1,6 +1,3 @@
-// The floating control on Bilibili video pages: a collapsed entry, a hover preview and a panel, in one
-// shadow root. It reads BiliSmoothRuntime (src/page/ui-contract.js) and BiliSmoothSettings, and nothing else
-// from the core. Placement, dragging and visibility rules are ported from the previous control.
 import tokens from '../shared/tokens.css';
 import css from './floating.css';
 import { translator } from '../shared/strings.js';
@@ -29,7 +26,6 @@ function boot(scope) {
   let menu = null, busy = false, feedback = { text: '', tone: '', kind: '' }, route = '', generation = null, wasFullscreen = false, testSeen = false;
   let scannedAt = -Infinity, scannedBounds = '', scanTimer = null;
   let renderFrame = null, layoutFrame = null, hostSize = '', unsubscribe = null, openingSerial = 0, signature = '';
-  // Settings → Floating control → Show on video pages; off leaves the control unmounted until it is turned on again.
   let allowed = runtime.getConfig().showFloating !== false;
 
   try {
@@ -38,7 +34,7 @@ function boot(scope) {
       anchor = { x: saved.x, y: saved.y, xSide: saved.xSide, ySide: saved.ySide };
       snapped = { x: ['left', 'right'].includes(saved.snapX) ? saved.snapX : null, y: ['top', 'bottom'].includes(saved.snapY) ? saved.snapY : null };
     } else if (CORNERS.includes(saved?.anchor)) preference = saved.anchor;
-  } catch { /* An unreadable position falls back to the default corner. */ }
+  } catch {}
 
   const $ = id => shadow?.getElementById(id);
   const listen = (target, name, callback, options) => target.addEventListener(name, callback, options);
@@ -46,8 +42,6 @@ function boot(scope) {
   const setText = (node, value) => { if (node && node.textContent !== value) node.textContent = value; };
   const setHtml = (node, value) => { if (node && node.dataset.html !== value) { node.innerHTML = value; node.dataset.html = value; } };
 
-  // Only video, bangumi and list playback paths get a control, with or without a language prefix (/en/, /zh-Hans/),
-  // and only while the setting allows it.
   function routeKey() {
     if (!allowed) return '';
     const path = scope.location.pathname;
@@ -57,7 +51,7 @@ function boot(scope) {
     return video ? path + '?' + video : '';
   }
   function persistPlacement() {
-    try { scope.localStorage.setItem(POSITION_KEY, JSON.stringify(anchor ? { ...anchor, snapX: snapped.x, snapY: snapped.y } : { anchor: preference })); } catch { /* Storage may be blocked. */ }
+    try { scope.localStorage.setItem(POSITION_KEY, JSON.stringify(anchor ? { ...anchor, snapX: snapped.x, snapY: snapped.y } : { anchor: preference })); } catch {}
   }
   function captureAnchor(rect, chooseSides = false, bounds = viewport(scope)) {
     const xSide = chooseSides || !anchor ? (rect.x + rect.width / 2 < bounds.left + bounds.width / 2 ? 'left' : 'right') : anchor.xSide;
@@ -65,7 +59,6 @@ function boot(scope) {
     anchor = { xSide, ySide, x: rect.x + (xSide === 'right' ? rect.width : 0), y: rect.y + (ySide === 'bottom' ? rect.height : 0) };
   }
 
-  // ——— Markup ———
   function create() {
     host = document.createElement('div');
     host.id = 'bilismooth-floating';
@@ -115,7 +108,6 @@ function boot(scope) {
     wire();
   }
 
-  // ——— Rendering ———
   function stateIcon(tone, state) {
     if (state === 'paused') return icon('pause');
     if (state === 'ended') return icon('stop');
@@ -149,7 +141,6 @@ function boot(scope) {
       hosts().map(host => option(host, format.serverName(host, lang), format.hostLabel(host))).join(''));
   }
   function render() {
-    // Concealed (full screen, small viewport): nothing to draw until the control shows again.
     if (!mounted || suspended || document.hidden || (host.hidden && host.dataset.hiddenReason)) { syncMotion(); return; }
     if (routeKey() !== route) { syncLifecycle(); return; }
     view = runtime.getViewState();
@@ -164,19 +155,16 @@ function boot(scope) {
     host.dataset.state = state;
     for (const node of shadow.querySelectorAll('[data-t]')) setText(node, t(node.dataset.t));
 
-    // Entry
     const entry = entryMarkup(config.floatingEntryType, state, keys.tone);
     $('entry').classList.toggle('round', !!entry.round);
     $('entry').dataset.tone = keys.tone;
     setHtml($('entry'), entry.html);
     $('entry').setAttribute('aria-label', 'BiliSmooth · ' + t(keys.title) + ' · ' + t('entryLabel'));
     $('entry').title = t('moveHint');
-    // A changed entry width moves the control; lay out again.
     const nextSignature = JSON.stringify([config.floatingEntryType, config.lang, $('entry').textContent.length]);
     if (signature && nextSignature !== signature && phase === 'edge') queueLayout();
     signature = nextSignature;
 
-    // Preview
     renderState($('preview-state'), keys, state);
     const speed = format.speed(view), seconds = format.buffer(view), present = view.media?.present && !blocked;
     setText($('preview-speed'), present && speed ? speed.value + ' ' + speed.unit : format.DASH);
@@ -186,7 +174,6 @@ function boot(scope) {
     $('preview-copy').hidden = !blocked;
     $('preview').setAttribute('aria-label', 'BiliSmooth · ' + t(keys.title));
 
-    // Panel
     renderState($('panel-state'), keys, state);
     setText($('speed'), present && speed ? speed.value : format.DASH);
     setText($('speed-unit'), speed?.unit || 'MB/s');
@@ -212,8 +199,6 @@ function boot(scope) {
     $('panel').setAttribute('aria-label', t('panelLabel'));
     $('grip').title = t('moveHint');
 
-    // Feedback: an action's result, the speed test the user started, or a settings read failure. A test result is
-    // taken only after that test was seen running, then kept as it is, so a later automatic test never shows as it.
     if (feedback.kind === 'test') {
       const result = testResult(view, t, value => format.serverName(value, config.lang));
       if (result?.key === 'testing') testSeen = true;
@@ -236,7 +221,6 @@ function boot(scope) {
     renderFrame = scope.requestAnimationFrame(() => { renderFrame = null; render(); });
   }
 
-  // ——— Motion and visibility ———
   function syncMotion() {
     if (!host) return;
     const on = motionPreference && !reduceQuery.matches && !document.hidden && !suspended && !host.hidden;
@@ -280,7 +264,6 @@ function boot(scope) {
     syncMotion();
   }
 
-  // ——— Snapping ———
   function hideSnapHint() {
     if (snapHint) snapHint.style.display = 'none';
   }
@@ -311,7 +294,6 @@ function boot(scope) {
     persistPlacement();
   }
 
-  // ——— Layout ———
   function visible() { return phase === 'edge' ? $('entry') : phase === 'preview' ? $('preview') : $('panel'); }
   function place(scan = true) {
     if (!mounted || suspended || !host) return;
@@ -326,7 +308,6 @@ function boot(scope) {
     stopPositionAnimation(false);
     const bounds = viewport(scope), maxHeight = Math.max(0, bounds.height - 2 * INSET), maxWidth = Math.max(0, bounds.width - 2 * INSET);
     if (maxWidth < 44 || maxHeight < 44) { conceal('viewport-too-small'); return; }
-    // Page regions matter only while a corner is being chosen or the placement settles.
     const watching = scanTimer !== null || settling();
     if (scan && (!anchor || watching)) scanRegions(bounds);
     const wasConcealed = host.hidden && !!host.dataset.hiddenReason;
@@ -339,8 +320,6 @@ function boot(scope) {
       if (snapped.x) anchor.x = snapped.x === 'left' ? bounds.left + INSET : bounds.right - INSET;
       if (snapped.y) anchor.y = snapped.y === 'top' ? bounds.top + INSET : bounds.bottom - INSET;
       at = within({ x: anchor.x - (anchor.xSide === 'right' ? width : 0), y: anchor.y - (anchor.ySide === 'bottom' ? height : 0) }, width, height, bounds);
-      // The page keeps rendering after the first placement (the header arrives late): while the control settles,
-      // collapsed and untouched, a region that grows under it sends it to another corner.
       if (watching && phase === 'edge' && !pointerInside && !protection.safe(at, width, height, bounds)) chosen = true;
       else if (!settling()) settle = null;
     }
@@ -367,13 +346,11 @@ function boot(scope) {
     scannedAt = -Infinity; place(true);
     return host.style.left !== left || host.style.top !== top;
   }
-  // The preferred corner, then the others; when none is clear, the one that covers the least.
   function chooseCorner(width, height, bounds) {
     const candidates = [...new Set([preference, 'topRight', 'bottomLeft', 'topLeft', 'bottomRight'])].map(name => corner(name, width, height, bounds));
     return candidates.find(candidate => protection.safe(candidate, width, height, bounds))
       || candidates.reduce((best, candidate) => protection.covered(candidate, width, height) < protection.covered(best, width, height) ? candidate : best);
   }
-  // Settling ends after SETTLE_MS, on the first scroll, or as soon as the user touches the control.
   function settling() { return !!settle && scope.performance.now() < settle.until; }
   function queueLayout() {
     if (layoutFrame !== null || suspended) return;
@@ -389,7 +366,6 @@ function boot(scope) {
     if (changed) queueLayout();
   }
 
-  // ——— Phases ———
   function clearHover() { if (hoverTimer !== null) scope.clearTimeout(hoverTimer); hoverTimer = null; }
   function setPhase(next, { animate = true, focus = false, relayout = true } = {}) {
     if (next !== 'edge') { flushScan(); settle = null; }
@@ -432,7 +408,6 @@ function boot(scope) {
     hoverTimer = scope.setTimeout(() => { hoverTimer = null; if (phase === 'preview' && !pointerInside && !shadow.activeElement) setPhase('edge'); }, 180);
   }
 
-  // ——— Menus ———
   function openMenu(name, focus = false) {
     closeMenu();
     menu = name;
@@ -445,7 +420,6 @@ function boot(scope) {
     if (motionOn()) engine.animate(node, { opacity: [0, 1], transform: ['translateY(-4px)', 'none'] }, { duration: 0.14 });
     if (focus) (node.querySelector('[aria-checked=true],[aria-current=true]') || node.querySelector('.opt'))?.focus({ preventScroll: true });
   }
-  // The list opens below the select, or above it when the viewport has more room there.
   function placeServerMenu(node) {
     const bounds = viewport(scope), panel = $('panel').getBoundingClientRect(), select = $('server').getBoundingClientRect();
     const below = bounds.bottom - select.bottom - INSET, above = select.top - bounds.top - INSET, down = below >= 240 || below >= above;
@@ -475,7 +449,6 @@ function boot(scope) {
     persistPlacement();
   }
 
-  // ——— Actions ———
   function openDashboard() {
     const id = 'floating-' + Date.now() + '-' + ++openingSerial;
     return new Promise((resolve, reject) => {
@@ -521,7 +494,6 @@ function boot(scope) {
     }
   }
 
-  // ——— Dragging ———
   function moveTo(point) {
     if (!host || host.hidden) return;
     const rect = host.getBoundingClientRect(), next = within(point, rect.width, rect.height, viewport(scope));
@@ -576,7 +548,6 @@ function boot(scope) {
     persistPlacement();
   }
 
-  // ——— Events ———
   function wire() {
     listen(shadow, 'pointerdown', event => {
       suppressClickUntil = 0;
@@ -662,7 +633,6 @@ function boot(scope) {
     listen(document, 'pointercancel', event => finishDrag(event, true));
   }
 
-  // ——— Lifecycle ———
   function syncLifecycle() {
     if (suspended) return;
     const next = routeKey();
@@ -718,7 +688,6 @@ function boot(scope) {
   listen(document, 'pointerdown', event => {
     if (mounted && !drag && phase !== 'edge' && !event.composedPath().includes(host)) { pointerInside = false; previewDismissed = true; setPhase('edge'); }
   }, true);
-  // The setting can change while the page is open (from the dashboard or another tab): unmount or mount at once.
   runtime.subscribe(() => {
     const next = runtime.getConfig().showFloating !== false;
     if (next === allowed) return;
@@ -727,7 +696,6 @@ function boot(scope) {
   });
   listen(scope, 'resize', queueLayout);
   if (scope.visualViewport) { listen(scope.visualViewport, 'resize', queueLayout); listen(scope.visualViewport, 'scroll', queueLayout); }
-  // Scrolling moves page regions under a fixed control; that matters only before the first placement.
   listen(scope, 'scroll', () => {
     if (settle && (scope.scrollX !== settle.x || scope.scrollY !== settle.y)) { flushScan(); settle = null; }
     if (!anchor) queueLayout();
@@ -769,7 +737,6 @@ function boot(scope) {
     syncLifecycle(); queueRender(); queueLayout();
   });
 
-  // Relayout when page regions or controls that placement avoids appear, move or change.
   function start() {
     if (domObserver) return;
     const watched = protectedSelector + ',' + interactiveSelector;
@@ -782,7 +749,6 @@ function boot(scope) {
           if (protection.observes(record.target) || record.target.matches?.(watched)) { queueLayout(); return; }
           continue;
         }
-        // New regions and controls matter only while a corner is chosen or the placement settles.
         if ((!anchor || settling()) && [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1 && node !== host && node !== snapHint && (node.matches(watched) || node.querySelector(watched)))) { queueLayout(); return; }
       }
     });

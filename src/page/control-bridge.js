@@ -1,5 +1,3 @@
-// Relays dashboard commands from the content script to the runtime contract. The content
-// script forwards any action; this is the whitelist.
 import settings from '../core/settings.js';
 import { COMMANDS, SAVING_COMMANDS } from './ui-contract.js';
 

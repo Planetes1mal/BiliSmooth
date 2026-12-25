@@ -61,8 +61,6 @@
       const scale = Math.max(canvas.width / artwork.width, canvas.height / artwork.height);
       const width = artwork.width * scale, height = artwork.height * scale;
       const loop = 2;
-      // Record that loop once, then play it through Media Source Extensions like Bilibili's player, keeping a real
-      // buffer ahead of the playhead. Nothing is downloaded, so speed stays unknown.
       const type = 'video/webm;codecs=vp8';
       const stream = canvas.captureStream(0), track = stream.getVideoTracks()[0];
       const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 4000000 });

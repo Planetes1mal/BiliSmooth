@@ -1,5 +1,3 @@
-// Observe the installed candidate on the actual website in a disposable profile.
-// No response interception, network throttling or synthetic playback properties.
 'use strict';
 const fs = require('node:fs/promises'), path = require('node:path');
 const { chromium } = require('playwright');
@@ -68,8 +66,6 @@ async function selectQuality(page) {
     if (await option.getAttribute('aria-disabled') === 'true' || /disabled|locked/i.test(await option.getAttribute('class') || ''))
       return { ...result, unavailable: true, reason: '4k-option-locked' };
     await option.click({ timeout: 3000 });
-    // Use the site's own quality action. A login/VIP gate is an unavailable
-    // condition, not permission to alter a manifest or unlock a media URL.
     const gate = page.getByText(/扫码登录|密码登录|登录后.*(?:4K|高清)|开通大会员.*(?:4K|观看)/).first();
     if (await gate.isVisible()) return { ...result, unavailable: true, reason: 'account-or-membership-required' };
     return { ...result, clicked: true };
@@ -139,8 +135,6 @@ async function observeVariant(directory, extension, variant, authState) {
     let worker;
     try { worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker', { timeout: 15000 }); }
     catch (error) { run.candidateError = 'Candidate service worker did not load'; throw error; }
-    // Seed both settings authorities before the first video request. MAIN reads
-    // its same-origin startup cache synchronously, ahead of the storage bridge.
     run.extension = await worker.evaluate(async enabled => {
       const config = BiliSmoothSettings.normalize({ enabled });
       await BiliSmoothSettingsMigration.write(chrome.storage.local, config);
@@ -204,11 +198,8 @@ async function observeVariant(directory, extension, variant, authState) {
         if (phaseName === 'refresh') await page.reload({ waitUntil: 'domcontentloaded', timeout: 25000 });
         else await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
       } catch (error) { phase.navigationError = String(error); }
-      // Bilibili may automatically replace its first transient response with the
-      // normal video page. Classify the final accessible state, not an iframe or
-      // the status of that initial navigation while the real player is loading.
       try { await page.waitForFunction(() => !!document.querySelector('video'), undefined, { timeout: 20000 }); }
-      catch (_) { /* Missing player is retained as evidence below. */ }
+      catch (_) {}
       if (!authenticatedRun) phase.title = await page.title();
       const landed = new URL(page.url());
       phase.finalUrl = landed.origin + landed.pathname;
@@ -224,8 +215,6 @@ async function observeVariant(directory, extension, variant, authState) {
       }
       recordDash(phase, await page.evaluate(() => window.__playinfo__ || null));
       phase.qualitySelection = await selectQuality(page);
-      // Keep a short lower-resolution observation when a known gate prevents
-      // 4K, then skip a redundant refresh of the same unavailable condition.
       phase.plannedSeconds = phase.qualitySelection.unavailable ? Math.min(15, phaseSeconds) : phaseSeconds;
       const start = Date.now();
       let playbackAttempts = 0;
@@ -234,14 +223,8 @@ async function observeVariant(directory, extension, variant, authState) {
         if (playbackAttempts < 2 && sample.media && sample.media.readyState >= 1 &&
             (!playbackAttempts || Math.abs(sample.media.rate - requestedRate) >= 0.01)) {
           playbackAttempts++; phase.playActionAt ??= sample.at;
-          // play() is idempotent; a toggle button races the site's own autoplay
-          // between a paused-state read and the click, accidentally pausing it.
-          // Use native play/rate setters; allow one reapplication if a quality
-          // switch replaces the media element or restores the site's rate.
           try { await page.evaluate(({ rate, resetPosition }) => { const v = [...document.querySelectorAll('video')].sort((a,b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0];
             v.muted = true; v.playbackRate = rate;
-            // Signed-in Bilibili restores server-side viewing history even in a
-            // fresh profile. Compare the same opening segment in every phase.
             if (resetPosition) v.currentTime = 0;
             v.play().catch(error => window.__biliObservation.events.push({ event: 'harness-play-rejected', message: String(error), at: performance.now() })); },
               { rate: requestedRate, resetPosition: authenticatedRun && playbackAttempts === 1 });
@@ -307,7 +290,6 @@ async function observeVariant(directory, extension, variant, authState) {
   report.workDirectory = path.relative(root, directory).replaceAll('\\', '/');
   const extension = path.join(directory, 'extension');
   try {
-    // The signed-in arm imports only the dev browser's bilibili.com cookies into its fresh profile.
     const authState = authenticatedRun ? { cookies: await requireLoginCookies() } : null;
     await fs.cp(path.join(root, 'dist/extension'), extension, { recursive: true });
     await assertBuildMatches(root, extension);

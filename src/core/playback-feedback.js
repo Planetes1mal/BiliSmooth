@@ -1,5 +1,3 @@
-// Regional history: orders race candidates by past measurements and recent failures, and names the host
-// a video may start on when that history is trustworthy. It never causes a request. The kernel owns persistence.
 import { constants as C } from './delivery-policy.js';
 import settings from './settings.js';
 
@@ -29,7 +27,7 @@ export function createHistory({ now = Date.now, random = Math.random, initial } 
     return row;
   }
   function recordFailure(host, at = now()) {
-    if (!validHost(host)) return false; // Relay hosts are not CDN history candidates.
+    if (!validHost(host)) return false;
     const row = entry(host); row.failedAt = Math.max(row.failedAt, at); return true;
   }
   function recordRace(results) {
@@ -42,7 +40,6 @@ export function createHistory({ now = Date.now, random = Math.random, initial } 
       } else if (['http', 'network', 'timeout', 'incomplete-range'].includes(sample.error)) recordFailure(sample.host, at);
     }
   }
-  // `favored` (the user's own hosts) wins ties, so an untested one gets measured.
   function challengers(candidates, favored = []) {
     const at = now(), failed = host => { const row = rows.get(host); return row?.failedAt > 0 && at - row.failedAt < C.HISTORY_FAILURE_MS; };
     const available = [...new Set(candidates)], measured = available.filter(host => !failed(host))
@@ -59,9 +56,6 @@ export function createHistory({ now = Date.now, random = Math.random, initial } 
     }
     return picked;
   }
-  // The fastest trusted host among `candidates` to start a video on instead of `current` (the issued host), or null.
-  // Trusted: measured recently by enough race samples, no recent failure, at least START_RATE_FACTOR times the
-  // video's bitrate, and a race margin over `current` when it was measured too.
   function startHost(candidates, { current, requiredBps }) {
     const at = now(), recent = row => row?.meanBps > 0 && at - row.measuredAt <= C.START_HISTORY_MAX_AGE_MS;
     const trusted = row => recent(row) && row.weight >= C.START_HISTORY_MIN_WEIGHT && !(row.failedAt > 0 && at - row.failedAt < C.START_FAILURE_MS);

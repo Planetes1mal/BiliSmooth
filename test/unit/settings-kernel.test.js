@@ -1,5 +1,3 @@
-// Integration coverage with the production kernel and passive adapter in one
-// JavaScript world. Native networking is a dispatch fixture, not playback proof.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

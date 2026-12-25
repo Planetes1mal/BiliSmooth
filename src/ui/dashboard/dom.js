@@ -1,8 +1,6 @@
-// Small DOM helpers shared by the dashboard pages.
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
-// h('div.card', { onclick }, child, 'text') builds an element; class names follow the tag after dots.
 export function h(spec, props, ...children) {
   const [tag, ...classes] = spec.split('.');
   const node = document.createElement(tag || 'div');
@@ -23,7 +21,6 @@ function append(node, children) {
   for (const child of children.flat()) if (child !== null && child !== undefined && child !== false) node.append(child instanceof Node ? child : String(child));
 }
 
-// Sets text only when it changed, so screen readers and selections are not disturbed every second.
 export function text(node, value) {
   const next = value === null || value === undefined ? '' : String(value);
   if (node && node.textContent !== next) node.textContent = next;
@@ -31,7 +28,6 @@ export function text(node, value) {
 export function show(node, visible) { node?.toggleAttribute('hidden', !visible); }
 export function toggle(node, name, on) { node?.classList.toggle(name, !!on); }
 
-// A value and its unit as two nodes: <strong>4.82 <small>MB/s</small></strong>.
 export function figure(node, value, unit) {
   const known = value !== null && value !== undefined;
   node.classList.toggle('muted', !known);

@@ -1,5 +1,3 @@
-// Per-video delivery coordination: the only place that decides measurement, racing, request
-// targets and recovery. Composes the ledger, history, router, race coordinator and monitor.
 import settings from '../core/settings.js';
 import { createPolicy } from '../core/routing-policy.js';
 import { create as createDeliverySession } from '../core/delivery-session.js';
@@ -12,7 +10,6 @@ import { createRaceCoordinator } from './route-race.js';
 import { createDeliveryMonitor } from './delivery-monitor.js';
 import { createSnapshots } from './kernel-snapshot.js';
 
-// options: scope, config, onEvent(event), getPlayer(), classifyRequest(originalUrl, url), getPlaybackEvidence().
 export function createKernel(options = {}) {
   const root = options.scope || globalThis;
   const document = root.document, json = root.JSON || JSON;

@@ -1,6 +1,3 @@
-// Where the floating control may sit: the visual viewport (zoom and pinch aware), the page regions it must
-// not cover on first placement, edge snapping and the four corner presets. Ported from the previous control,
-// whose numbers were tuned on real player layouts.
 export const INSET = 8, SNAP_DISTANCE = 24;
 export const playerSelector = '.bpx-player-container,.bpx-player,#bilibili-player,.bilibili-player,video';
 const criticalSelector = playerSelector + ',.danmaku-box,.video-toolbar-container,.video-toolbar-left,.video-toolbar-right,.bili-header,[role=dialog],[aria-modal=true]';
@@ -8,7 +5,6 @@ export const protectedSelector = criticalSelector + ',.right-container,.recommen
 export const interactiveSelector = 'a[href],button,input,select,textarea,[role=button],[role=link],[contenteditable=true],[tabindex]:not([tabindex="-1"])';
 
 const markers = new WeakMap();
-// A fixed, invisible element covering the layout viewport; its rect and computed size reveal page zoom.
 export function viewportMarker(scope) {
   const document = scope.document;
   let marker = markers.get(document);
@@ -34,7 +30,6 @@ export function viewport(scope) {
     scaleX: ratio(fixed.width, computed.width), scaleY: ratio(fixed.height, computed.height) };
 }
 
-// Clamp a rectangle into the viewport with the standard inset.
 export function within(point, width, height, bounds) {
   return { x: Math.max(bounds.left + INSET, Math.min(point.x, bounds.right - width - INSET)),
     y: Math.max(bounds.top + INSET, Math.min(point.y, bounds.bottom - height - INSET)), width, height };
@@ -44,7 +39,6 @@ export function corner(name, width, height, bounds) {
   return { xSide, ySide, width, height, x: xSide === 'right' ? bounds.right - width - INSET : bounds.left + INSET,
     y: ySide === 'bottom' ? bounds.bottom - height - INSET : bounds.top + INSET };
 }
-// The nearest edges within SNAP_DISTANCE, as a target rectangle, or null.
 export function snapCandidate(rect, bounds) {
   const distances = { left: Math.abs(rect.x - bounds.left - INSET), right: Math.abs(bounds.right - INSET - rect.x - rect.width),
     top: Math.abs(rect.y - bounds.top - INSET), bottom: Math.abs(bounds.bottom - INSET - rect.y - rect.height) };
@@ -56,7 +50,6 @@ export function snapCandidate(rect, bounds) {
     y: y === 'top' ? bounds.top + INSET : y === 'bottom' ? bounds.bottom - INSET - rect.height : rect.y };
 }
 
-// Web full screen and native full screen both hide the control.
 export function fullscreen(scope) {
   const document = scope.document;
   if (document.fullscreenElement) return true;
@@ -70,7 +63,6 @@ export function fullscreen(scope) {
   return false;
 }
 
-// Page regions the first placement avoids: the player, toolbars, header, dialogs, the right column and visible controls.
 export function createProtection(scope, host, onChange) {
   const document = scope.document;
   let rects = [], observed = new Set();
@@ -112,7 +104,6 @@ export function createProtection(scope, host, onChange) {
     if (at.x < bounds.left + INSET - 0.5 || at.y < bounds.top + INSET - 0.5 || at.x + width > bounds.right - INSET + 0.5 || at.y + height > bounds.bottom - INSET + 0.5) return false;
     return !rects.some(rect => at.x < rect.right + INSET && at.x + width > rect.left - INSET && at.y < rect.bottom + INSET && at.y + height > rect.top - INSET);
   }
-  // Area of protected regions and controls the rectangle actually covers, for choosing when no corner is clear.
   function covered(at, width, height) {
     return rects.reduce((sum, rect) => sum + Math.max(0, Math.min(at.x + width, rect.right) - Math.max(at.x, rect.left)) * Math.max(0, Math.min(at.y + height, rect.bottom) - Math.max(at.y, rect.top)), 0);
   }

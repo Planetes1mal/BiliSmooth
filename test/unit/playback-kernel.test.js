@@ -431,7 +431,6 @@ test('automatic playback starts on a trusted history host without probing and re
       assert.ok(saved.failedAt > 0, name + ': the failure is remembered');
     }
   }
-  // A user server is a race challenger too, ahead of untested built-in servers.
   const pending = [], h = harness({ config: { customHosts: [U] }, globals: random, fetch: (address, init) => new Promise(resolve => pending.push({ address, init, resolve })) });
   h.scope.__playinfo__ = manifest();
   const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', url(A)); xhr.setRequestHeader('Range', 'bytes=0-1048575'); xhr.send();

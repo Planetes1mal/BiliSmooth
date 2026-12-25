@@ -1,7 +1,3 @@
-// The dedicated test browser: a persistent Chromium profile outside the repository that loads
-// dist/extension, keeps the maintainer's one-time Bilibili login, and after every build reloads
-// the extension and refreshes the open video tabs. It opens only video pages under test. Pages run with the
-// zh-CN locale, so Bilibili serves its Chinese site instead of redirecting to /en/ or /zh-Hans/.
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +19,6 @@ function videoUrl(raw) {
   url.hash = ''; return url.href;
 }
 
-// Every build renames a fresh staging folder into place, so the marker's inode and time change even when its content does not.
 async function buildStamp() {
   try { const info = await stat(buildMarker); return `${info.ino}:${info.mtimeMs}`; } catch { return null; }
 }
@@ -33,13 +28,11 @@ async function serviceWorker(context) {
   return existing || context.waitForEvent('serviceworker', { timeout: 20000 });
 }
 
-// chrome://extensions is the only page with chrome.developerPrivate and chrome.management.
 async function withExtensionsPage(context, fn) {
   const page = await context.newPage();
   try { await page.goto('chrome://extensions/'); return await fn(page); } finally { await page.close(); }
 }
 
-// Without developer mode Chromium disables an unpacked extension on reload ("unsupported developer extension").
 async function enableDeveloperMode(context) {
   await withExtensionsPage(context, page => page.evaluate(() => new Promise(resolve =>
     chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }, () => resolve()))));
@@ -48,11 +41,9 @@ async function enableDeveloperMode(context) {
 async function reloadExtension(context) {
   const worker = await serviceWorker(context), id = new URL(worker.url()).hostname;
   const fresh = context.waitForEvent('serviceworker', { timeout: 10000, predicate: next => next !== worker }).catch(() => null);
-  // chrome.runtime.reload re-reads an unpacked extension from disk.
   await worker.evaluate(() => chrome.runtime.reload()).catch(() => {});
   let next = await fresh;
   if (!next) {
-    // The profile lost developer mode: re-enable the reloaded extension and wait for its worker.
     const again = context.waitForEvent('serviceworker', { timeout: 10000 });
     await withExtensionsPage(context, page => page.evaluate(id => new Promise(resolve => chrome.management.setEnabled(id, true, () => resolve())), id));
     next = await again;
@@ -99,7 +90,6 @@ export async function main(argv) {
   }
   if (!await buildStamp()) throw Error('dist/extension is missing; run npm run build first.');
   const context = await chromium.launchPersistentContext(login.DEV_PROFILE, { channel: 'chromium', headless: false, viewport: null, locale: 'zh-CN',
-    // Always muted: the browser runs unattended and must never play sound.
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, `--remote-debugging-port=${login.DEV_PORT}`,
       '--autoplay-policy=no-user-gesture-required', '--mute-audio', '--no-first-run'] });
   const stop = { done: false };

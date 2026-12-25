@@ -1,5 +1,3 @@
-// One bounded race per decision: the in-flight Range is fetched from two challengers; a completed
-// sample that beats the current host switches the fragment or the whole video. Owns the race in progress.
 import { constants as C, beatsCurrent } from '../core/delivery-policy.js';
 import { race } from './network-probe.js';
 
@@ -15,8 +13,6 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
   }
   function stopIfOtherVideo() { if (measuredRace && measuredRace.cid !== delivery.current()?.cid) stop(); }
   function onFragmentComplete(key, host) { if (measuredRace?.key === key) measuredRace.completedHost ||= host; }
-  // stalled: the viewer saw a stall no race has answered. It lifts the automatic back-off, resets it after the race,
-  // and makes a win move the whole video.
   function testRoutes({ request: selectedRequest, trigger = 'manual', stalled = false } = {}) {
     const session = delivery.current();
     if (!active() || config().selection !== 'auto' || document?.hidden || measuredRace || !session || typeof nativeFetch !== 'function') return false;
@@ -37,7 +33,6 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const key = ledger.fragmentKey(request.originalUrl, request.range);
     row.failures = row.failures.filter(failure => at - failure.at <= C.ERROR_WINDOW_MS);
     const player = watchedVideo(), requiredBps = session.requiredBps * (player?.playbackRate || 1);
-    // An audio sample is one small segment: it moves only its own Range and never rates a host.
     const audio = request.representationKind === 'audio';
     const keepHost = audio || trigger === 'stuck' && !stalled && requiredBps > 0 && sustained >= requiredBps * C.SHORTFALL_RATE_FACTOR
       && !row.failures.some(failure => failure.host === currentHost && failure.stuckKey !== key);
@@ -53,7 +48,6 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     row.races.push(record);
     session.lastRace = record;
     function decided() {
-      // Back-off doubles only while the viewer is not stalling; a race that answered real stalls starts it over.
       row.automaticDelayMs = !stalled && row.automaticDelayMs ? row.automaticDelayMs * C.RACE_COOLDOWN_MULTIPLIER : C.RACE_COOLDOWN_MS;
       row.nextTestAt = wallNow() + C.RACE_COOLDOWN_MS; row.nextAutomaticAt = wallNow() + row.automaticDelayMs;
     }
@@ -65,7 +59,6 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
       onWinner(sample) {
         if (measuredRace !== round) return;
         record.winner = sample.host; record.samples = [sample];
-        // Any attempt of the raced Range is a contender too, including the player's own retry elsewhere.
         if (round.completedHost && round.completedHost !== sample.host) { record.verdict = 'current-fastest'; decided(); }
         else if (beatsCurrent(sample.elapsedMs, currentMs)) {
           const previousHost = session.activeEpoch === epoch && session.activeHost || currentHost;
@@ -81,7 +74,6 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
           const change = { at: wallNow(), fromHost: currentHost, toHost: sample.host, scope, range: request.range };
           row.switches.push(change); log('switch', { ...change, id: request.id, reason: trigger });
           decided();
-          // The player may have abandoned the raced attempt and retried the Range elsewhere.
           const attempt = [...ledger.mediaRequests.values()].reverse().find(item => item.host !== sample.host
             && ledger.fragmentKey(item.originalUrl, item.range) === key) || request;
           interceptor().syntheticTimeout(attempt.id);

@@ -1,6 +1,4 @@
 'use strict';
-// Text contrast of the floating control in every theme × accent × state, measured on the real shadow root
-// (effective colors after backgrounds and opacity). Disabled controls are exempt, as in WCAG.
 const fs = require('node:fs/promises'), path = require('node:path');
 const { chromium } = require('playwright');
 const { build } = require('esbuild');
@@ -11,7 +9,6 @@ const accents = ['blue', 'teal', 'green', 'orange', 'pink', 'graphite'];
 const states = { smooth: {}, buffering: { media: { present: true, playback: 'buffering', frameHealth: { state: 'healthy' } } },
   frozen: { media: { present: true, playback: 'frozen', frameHealth: { state: 'frozen' } } }, waiting: { media: { present: false } }, blocked: { availability: { reason: 'region' } } };
 
-// Runs in the page: every visible text run with its effective foreground over its composited background.
 function measure() {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
   const context = canvas.getContext('2d', { willReadFrequently: true });

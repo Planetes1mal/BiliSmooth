@@ -172,7 +172,6 @@ test('COSOV hanging, slow and repeated-timeout shapes trigger only their measure
   const slow = { bytes, elapsedMs, goodputBps };
   const delayed = { ...base, loadedBytes: bytes, transferMs: elapsedMs - base.firstByteMs, goodputBps,
     remainingMs: (5874782 - bytes) * 8000 / goodputBps, bufferWallSeconds: 0.480092 };
-  // Recorded request values, with explicit decision-boundary variations of those shapes.
   const rows = [
     ['first-play D media-5 hangs without bytes', decide, [{ ...base, requestAgeMs: 2070, firstByteMs: null, bufferWallSeconds: 0 }], 'stuck'],
     ['the later zero-byte wait has buffered playback', decide, [{ ...base, requestAgeMs: 2050, firstByteMs: null, bufferWallSeconds: 9 }], null],

@@ -1,8 +1,5 @@
-// Delivery plans for media addresses. Protocol facts, policy intents and address rendering
-// are separate operations; none performs transport, storage or recovery.
 import settings from './settings.js';
 
-// Service domains and URL fields are interoperability data.
 const namespaces = [
   { suffixes: ['bilivideo.com', 'bilivideo.cn', 'bilivideo.net'], tag: 'distribution' },
   { suffixes: ['akamaized.net'], tag: 'international' },
@@ -42,7 +39,6 @@ function direct(address, authority) {
   const origin = originFor(authority);
   return origin.slice(0, 8) + address.userInfo + origin.slice(8) + address.resource;
 }
-// The same signed resource on another host, spelling preserved.
 export function addressForHost(raw, host) {
   const address = readAddress(raw);
   if (!address) throw Error('Invalid media address');
@@ -95,7 +91,6 @@ function objects(input, depthLimit) {
   }
   return found;
 }
-// route(raw): the plan for one address. prepare(payload): a routed copy of a playinfo payload. describe(raw): address facts.
 export function createPolicy(value) {
   const config = settings.normalize(value), route = createPlanner(config);
   function describe(raw) { return describeAddress(readAddress(raw), config); }

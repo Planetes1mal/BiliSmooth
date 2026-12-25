@@ -1,4 +1,3 @@
-/* One control space and one serialized authority for local settings. */
 importScripts('settings.js', 'settings-migration.js');
 const settings = BiliSmoothSettings, migration = BiliSmoothSettingsMigration;
 const controlUrl = chrome.runtime.getURL('control/index.html');
@@ -31,22 +30,17 @@ function reloadControl(tabId) {
     const timeout = setTimeout(() => finish(new Error('control-reload-timeout')), 5000);
     chrome.tabs.onUpdated.addListener(updated);
     chrome.tabs.onRemoved.addListener(removed);
-    // Reload keeps the browser's real URL even when tab permissions hide it.
     chrome.tabs.reload(tabId).catch(finish);
   });
 }
 async function openControl(source) {
   const tabId = Number.isInteger(source?.id) && isVideoSite(source.url) ? source.id : null;
-  // Host access is restricted to video sites, so tab inventories may omit
-  // extension-page URLs. Ask our control view for its own tab ID instead.
   let existing = null, view = null;
   try {
     const response = await chrome.runtime.sendMessage({ channel: 'bilismooth-control', action: 'locate' });
     if (response?.ok && Number.isInteger(response.tabId)) { existing = await chrome.tabs.get(response.tabId); view = response; }
-  } catch { /* No live control view yet. */ }
+  } catch {}
   if (existing) {
-    // The document reports its embedded build version, not the newly updated
-    // runtime's manifest: an already-open page can still contain old assets.
     if (view?.version !== currentVersion) {
       await reloadControl(existing.id);
       if (tabId) {

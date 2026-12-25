@@ -1,6 +1,3 @@
-// Watches the current <video> and, every DELIVERY_TICK_MS, starts one race when the viewer keeps stalling, when a host
-// just switched to stalls again, or when the delivery policy finds an in-flight video Range stuck, short, lagging or
-// failing, or an audio Range stuck.
 import { constants as C, decide, behindCount, countedStalls } from '../core/delivery-policy.js';
 
 const playerEvents = ['waiting', 'stalled', 'playing', 'canplay', 'suspend', 'pause', 'seeking', 'seeked', 'emptied', 'ended', 'error'];
@@ -34,10 +31,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
     const evidence = playbackEvidence(), session = delivery.current();
     if (!evidence || !session || !evidence.startupPending && (watchedVideo.paused || watchedVideo.seeking)) return;
     const row = ledger.retained(session.cid), at = now(), epoch = ledger.epoch(), wall = wallNow();
-    // Stalls the viewer saw that no race has answered yet. They lift the automatic back-off and, when a race wins,
-    // move the whole video rather than one fragment.
     const stalls = countedStalls(evidence.stalls, { since: row.stallsHandledAt, now: wall }), stalled = stalls.length > 0;
-    // A stall on the host a whole-video switch just moved to: that host failed, and the next race starts at once.
     const lastSwitch = session.activeEpoch === epoch && row.switches.filter(change => change.scope === 'video').at(-1);
     const regret = lastSwitch && !lastSwitch.stalledAt && stalls.find(stall => stall.host === lastSwitch.toHost
       && stall.at >= lastSwitch.at && stall.at - lastSwitch.at <= C.SWITCH_VERIFY_MS);

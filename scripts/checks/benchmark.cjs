@@ -1,4 +1,3 @@
-// Reproducible, bounded playback observations. Reports contain no signed URLs or cookies.
 'use strict';
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -15,9 +14,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const armNames = ['native', 'p0', 'bilismooth', 'upstream'];
 const defaultArms = ['native', 'p0', 'bilismooth'];
 const hostPolicy = require('../../src/core/routing-policy.js').createPolicy({});
-// Bilibili's own saved quality preference; a fresh signed-in profile otherwise starts at 1080P.
 const qualityPreference = { '4k': '120', '1080p60': '116' };
-// A literal zero resumes server history; 1 ms selects the opening frame through the site's own URL handling.
 const startPosition = { method: 'Bilibili URL parameter', parameter: 't', seconds: 0.001 };
 
 async function benchmarkWindow() {
@@ -98,8 +95,6 @@ function initiatorFrames(initiator) {
 }
 
 function isProbe(arm, initiator) {
-  // The build concatenates network-probe.js without renaming measure().
-  // No player methods are patched to identify probes.
   return initiatorFrames(initiator).some(frame =>
     ['p0', 'bilismooth'].includes(arm) && frame.functionName === 'measure' && /(?:^|\/)playback\.js(?:$|[?#])/.test(frame.url) ||
     arm === 'upstream' && ['fetchRange', 'runRace'].includes(frame.functionName) && /(?:^|\/)bili-accelerator\.page\.js(?:$|[?#])/.test(frame.url));
@@ -150,8 +145,6 @@ function createNetworkTracker(cdp, run, stop, addBytes) {
     if (!row) return;
     row.bytes = (row.bytes || 0) + event.dataLength;
     row.encodedBytes += event.encodedDataLength;
-    // CDP supplies body progress before completion, including aborted probes.
-    // Use the larger of body or encoded progress to avoid undercounting a budget.
     const accounted = Math.max(row.bytes, row.encodedBytes);
     addBytes(accounted - (row.accountedBytes || 0), row.phase); row.accountedBytes = accounted;
   });
@@ -180,8 +173,6 @@ function createNetworkTracker(cdp, run, stop, addBytes) {
 
 function matchesDefaultRuntime(config, defaults) {
   if (!config || config.selection !== 'auto' || !defaults.candidatePool.includes(config.pcdnHost)) return false;
-  // The default automatic policy changes this target after ranking or recovery.
-  // Every user preference must still match its default.
   return require('node:util').isDeepStrictEqual({ ...config, pcdnHost: defaults.pcdnHost }, defaults);
 }
 
@@ -320,8 +311,6 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
     const profile = await fs.mkdtemp(path.join(local.tmp, 'benchmark-profile-'));
     removeProfile = guardProfile(profile, () => stop('operator-interrupt'));
     run.profile = path.relative(root, profile).replaceAll('\\', '/');
-    // A covered macOS window otherwise becomes hidden and voids samples. These flags change visibility
-    // and timer handling only, not networking or decoding.
     const args = ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--disable-background-networking',
       `--window-size=${opts.window.width},${opts.window.height}`, `--window-position=${opts.window.left},${opts.window.top}`,
       '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
@@ -373,7 +362,7 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
           return null;
         });
         if (risk) stop(risk);
-      } catch { /* A navigation or immediate safety close can destroy the execution context. */ }
+      } catch {}
       finally { riskCheckRunning = false; }
     }, 1000);
     for (const name of spec.phases) {
@@ -450,7 +439,6 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
           phase.status = 'incomplete-playback-observation';
       }
       phase.finishedAt = new Date().toISOString(); page.off('response', onResponse);
-      // No pause, new profile, state clearing, or quality manipulation before reload.
       await persist(run);
     }
     if (!run.status) run.status = run.phases.length === spec.phases.length && run.phases.every(row => row.status === 'observed') ? 'observed' : 'incomplete-playback-observation';
