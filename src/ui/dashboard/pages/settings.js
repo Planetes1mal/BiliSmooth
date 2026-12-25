@@ -126,5 +126,5 @@ export function createSettings(stack, app) {
     const choice = serverChoice(config);
     akamaiRow.classList.toggle('off', choice === 'auto' || choice === 'default');
   }
-  return { render, translate() { for (const item of tiles) item.pill.dataset.key = ''; } };
+  return { render };
 }

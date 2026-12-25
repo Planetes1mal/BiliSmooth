@@ -76,5 +76,5 @@ export function createLog(section, app) {
     show(follow.parentNode, waiting > 0);
     text(follow, t('newRecords', { n: waiting }));
   }
-  return { render, enter: reset, translate: reset };
+  return { render, enter: reset };
 }

@@ -1,15 +1,15 @@
 // Log rows in words: each recent event (src/page/event-log.js) gets a category, a title and a detail.
-// Routine traffic the user cannot act on (request starts, progress, player bookkeeping) stays in the
+// Routine traffic the user cannot act on (request starts, player bookkeeping) stays in the
 // diagnostics export only.
 import { serverName } from '../shared/format.js';
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const SPACE = ' ';
-export const FILTERS = Object.freeze({ all: null, playback: 'playback', servers: 'server', problems: 'problem' });
+const FILTERS = Object.freeze({ all: null, playback: 'playback', servers: 'server', problems: 'problem' });
 export const CATEGORY_KEYS = Object.freeze({ playback: 'categoryPlayback', server: 'categoryServer', problem: 'categoryProblem', system: 'categorySystem' });
 const playerEvents = { playing: ['playback', 'eventPlaying'], pause: ['playback', 'eventPaused'], seeking: ['playback', 'eventSeeking'],
   waiting: ['playback', 'eventBuffering'], stalled: ['playback', 'eventBuffering'], ended: ['playback', 'ended'], error: ['problem', 'error'] };
-const skipped = new Set(['request', 'progress', 'waiting-cleared', 'playinfo']);
+const skipped = new Set(['request', 'waiting-cleared', 'playinfo']);
 
 // { category, title, detail } for one event row, or null when the row is routine.
 export function describe(row, t, lang) {

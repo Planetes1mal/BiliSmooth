@@ -151,5 +151,5 @@ export function createServers(section, app) {
       return h('div.rec', h('time', format.clock(row.at)), h('span', h('span.what', t(race ? 'historyTest' : 'historySwitch')), hostsText), h('span.out', out));
     }) : [h('p.empty', t('historyEmpty'))]));
   }
-  return { render, translate() { recordsKey = ''; for (const node of rows.values()) node.querySelector('.tag').dataset.key = ''; } };
+  return { render };
 }

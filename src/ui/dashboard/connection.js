@@ -152,9 +152,9 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
       } catch {}
     }, 250);
   }
-  api.tabs.onRemoved?.addListener(queueTabRefresh);
-  api.tabs.onUpdated?.addListener(queueTabRefresh);
-  api.tabs.onCreated?.addListener(queueTabRefresh);
+  api.tabs.onRemoved.addListener(queueTabRefresh);
+  api.tabs.onUpdated.addListener(queueTabRefresh);
+  api.tabs.onCreated.addListener(queueTabRefresh);
   document.addEventListener('visibilitychange', () => { clearTimeout(timer); if (!document.hidden) refresh(true); });
   addEventListener('pagehide', () => { closed = true; clearTimeout(timer); clearTimeout(tabTimer); });
 

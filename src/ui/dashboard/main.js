@@ -24,8 +24,8 @@ const conn = createConnection({ buildVersion, onChange: queueRender, onSelect: (
 
 // What pages read. `config` already includes edits that are still saving.
 const app = {
-  get t() { return t; }, get lang() { return lang; }, get page() { return page; },
-  get connected() { return conn.connected(); }, get view() { return conn.state.snapshot; }, get status() { return conn.state.status; },
+  get t() { return t; }, get lang() { return lang; },
+  get connected() { return conn.connected(); }, get view() { return conn.state.snapshot; },
   get config() { let config = conn.state.config; for (const patch of pending.values()) config = { ...config, ...patch }; return config; },
   get motion() { return conn.state.motion; },
   busy: key => busy.has(key),
@@ -39,7 +39,7 @@ const app = {
     if (settings.isCdnHost(config.pcdnHost) && !list.includes(config.pcdnHost)) list.push(config.pcdnHost);
     return list;
   },
-  own: () => Array.isArray(app.config.customHosts) ? app.config.customHosts : [],
+  own: () => app.config.customHosts,
   save, choose, act, go, toast, confirm, test, addHost, removeHost, render: queueRender,
   setMotion: async value => { try { await conn.setMotion(value); toast(t('saved'), 'ok'); } catch { toast(t('saveFailed'), 'bad'); } queueRender(); },
   exportDiagnostics, clearLog
@@ -136,7 +136,6 @@ function toast(message, tone = '') {
   if (tone === 'ok') node.insertAdjacentHTML('afterbegin', icon('check'));
   if (tone === 'bad') node.insertAdjacentHTML('afterbegin', icon('alert'));
   node.append(h('span', message));
-  node.dataset.tone = tone;
   node.hidden = false;
   requestAnimationFrame(() => node.classList.add('in'));
   toastTimer = setTimeout(() => { node.classList.remove('in'); toastTimer = setTimeout(() => { node.hidden = true; }, 200); }, tone === 'ok' ? 1600 : 4000);
@@ -199,7 +198,7 @@ function renderNotice() {
 
 function applyAppearance(config) {
   root.dataset.theme = config.theme === 'dark' || config.theme === 'light' ? config.theme : darkScheme.matches ? 'dark' : 'light';
-  root.dataset.accent = settings.accents.includes(config.accent) ? config.accent : 'blue';
+  root.dataset.accent = config.accent;
   root.dataset.motion = conn.state.motion && !reduced.matches ? 'on' : 'off';
   const next = config.lang === 'en' ? 'en' : 'zh';
   if (next !== lang) { lang = next; t = translator(lang); root.lang = lang === 'en' ? 'en' : 'zh-CN'; translate(); }
@@ -208,9 +207,8 @@ function translate() {
   for (const node of $$('[data-t]')) text(node, t(node.dataset.t));
   for (const node of $$('[data-t-label]')) node.setAttribute('aria-label', t(node.dataset.tLabel));
   for (const node of $$('[data-t-placeholder]')) node.setAttribute('placeholder', t(node.dataset.tPlaceholder));
-  text($('#version'), t('version', { v: buildVersion || globalThis.chrome?.runtime?.getManifest?.().version || '' }));
+  text($('#version'), t('version', { v: buildVersion }));
   $('#notice').dataset.key = '';
-  for (const view of Object.values(pages)) view.translate?.();
 }
 
 const liveChart = createChart($('#live-chart'), { dot: true, motion: () => app.motionOn() });
@@ -255,5 +253,5 @@ go(location.hash.slice(1), false);
 conn.start().then(() => { if (conn.state.loadFailed) toast(t('loadFailed'), 'bad'); });
 
 // Read-only hooks for local checks and store captures (scripts/checks, scripts/store).
-globalThis.BiliSmoothView = Object.freeze({ getSnapshot: () => conn.state.snapshot, getConfig: () => app.config, status: () => conn.state.status });
-globalThis.BiliSmoothLive = Object.freeze({ command: conn.command, refresh: conn.refresh, selectTab: conn.selectTab });
+globalThis.BiliSmoothView = Object.freeze({ getSnapshot: () => conn.state.snapshot, status: () => conn.state.status });
+globalThis.BiliSmoothLive = Object.freeze({ command: conn.command, refresh: conn.refresh });

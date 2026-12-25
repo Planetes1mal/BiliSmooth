@@ -7,13 +7,13 @@ export function h(spec, props, ...children) {
   const [tag, ...classes] = spec.split('.');
   const node = document.createElement(tag || 'div');
   if (classes.length) node.className = classes.join(' ');
-  if (props && (typeof props !== 'object' || props instanceof Node || Array.isArray(props))) { children.unshift(props); props = null; }
+  if (props && (typeof props !== 'object' || props instanceof Node)) { children.unshift(props); props = null; }
   for (const [key, value] of Object.entries(props || {})) {
     if (value === undefined || value === null || value === false) continue;
     if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
     else if (key === 'html') node.innerHTML = value;
     else if (key === 'dataset') Object.assign(node.dataset, value);
-    else if (key in node && key !== 'list' && typeof value !== 'string') node[key] = value;
+    else if (key in node && typeof value !== 'string') node[key] = value;
     else node.setAttribute(key, value === true ? '' : value);
   }
   append(node, children);
@@ -33,7 +33,7 @@ export function toggle(node, name, on) { node?.classList.toggle(name, !!on); }
 
 // A value and its unit as two nodes: <strong>4.82 <small>MB/s</small></strong>.
 export function figure(node, value, unit) {
-  const known = value !== null && value !== undefined && value !== '—';
+  const known = value !== null && value !== undefined;
   node.classList.toggle('muted', !known);
   const key = known ? value + '\u0000' + (unit || '') : '—';
   if (node.dataset.key === key) return;

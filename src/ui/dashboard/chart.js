@@ -75,7 +75,7 @@ export function paths(values, { step, height, max = CEILING, top = 5, fill = fal
 }
 
 // A live chart in an <svg>. `update(series(...))` on every state; `motion()` says whether travel is allowed.
-export function createChart(svg, { fill = false, dot = true, motion = () => false } = {}) {
+export function createChart(svg, { fill = false, dot = true, motion }) {
   const ns = 'http://www.w3.org/2000/svg';
   const group = document.createElementNS(ns, 'g');
   const make = (name, className) => { const node = document.createElementNS(ns, name); node.setAttribute('class', className); group.append(node); return node; };
@@ -124,7 +124,6 @@ export function createChart(svg, { fill = false, dot = true, motion = () => fals
     Promise.resolve(animation.finished).then(() => { if (sliding === animation) { sliding = null; group.style.transform = ''; draw(values); } }, () => {});
   }
   function redraw() { stop(); if (measure()) draw(values); }
-  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(redraw) : null;
-  observer?.observe(svg);
-  return { update, redraw, stop, ceiling: () => max };
+  new ResizeObserver(redraw).observe(svg);
+  return { update, redraw, ceiling: () => max };
 }

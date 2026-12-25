@@ -19,7 +19,7 @@ export function segmented(options, onPick, label) {
     node.append(h('label', input, typeof caption === 'string' ? T(caption) : h('span', caption.text)));
     return input;
   });
-  return { node, set(value) { for (const input of inputs) input.checked = input.value === value; }, inputs };
+  return { node, set(value) { for (const input of inputs) input.checked = input.value === value; } };
 }
 // A checkbox drawn as a switch.
 export function toggle(label, onPick) {
@@ -48,12 +48,12 @@ export function serverSelect(app) {
     }
     if (select.value !== value) select.value = value;
   }
-  return { node, render, reset() { key = ''; } };
+  return { node, render };
 }
 
 // One log row; `kind` is 'ev' (Overview) or 'ent' (Log).
 export function eventRow(row, category, kind) {
   const chip = { playback: '.p', problem: '.e' }[row.category] || '';
-  return h('div.' + kind + (row.category === 'problem' ? '.bad' : ''), { role: 'listitem', dataset: { id: row.id } },
+  return h('div.' + kind + (row.category === 'problem' ? '.bad' : ''), { role: 'listitem' },
     h('time', clock(row.at)), h('span.cat' + chip, category), h('b.ti', row.title), h('span.de', row.detail));
 }
