@@ -26,6 +26,37 @@ test('all playback globals preserve native backups while preparing shared media'
   h.kernel.destroy();
 });
 
+test('a page state without media addresses is handed back as it is and never counts as a delivered manifest', () => {
+  const h = harness({ session: true }), state = { videoData: { title: 'MCDN and bilivideo', part: 'clip.mp4', pic: 'https://i0.hdslb.com/bfs/a.jpg' } };
+  h.scope.__INITIAL_STATE__ = state;
+  assert.equal(h.scope.__INITIAL_STATE__, state);
+  assert.equal(h.api.getState().startup.firstPlayinfoAt, null);
+  h.api.setConfig({ selection: 'fixed' });
+  assert.equal(h.api.getViewState().needReload, false);
+  h.scope.__INITIAL_STATE__ = payload();
+  assert.equal(h.scope.__INITIAL_STATE__.data.dash.video[0].baseUrl, media());
+  assert.notEqual(h.api.getState().startup.firstPlayinfoAt, null);
+});
+
+test('a page global counts as a manifest for every address form that routing treats as media', () => {
+  const numeric = '203.0.113.9:8443', other = 'edge.example.com:4483', resource = '/v1/resource/123-1-30080.m4s?sign=x';
+  const track = baseUrl => ({ data: { dash: { video: [{ id: 80, bandwidth: 1000, baseUrl, backupUrl: [] }] } } });
+  const address = value => value.data.dash.video[0].baseUrl;
+  for (const [raw, expected] of [[`https://${numeric}${resource}`, `https://${A}${resource}`], [`https://${other}${resource}`, `https://${A}${resource}`],
+    [`http://${numeric}/x/123-1-30080.MP4`, `https://${A}/x/123-1-30080.MP4`], [`//${numeric}/live-bvc/1/x`, `//${numeric}/live-bvc/1/x`],
+    [`https://${other}/a.m\t4s`, `https://${A}/a.m4s`], ['https://media.example/a.m3u8', 'https://media.example/a.m3u8']]) {
+    for (const name of ['__playinfo__', '__INITIAL_STATE__', '__NEPTUNE_IS_MY_WAIFU__']) {
+      const h = harness({ session: true }); h.scope[name] = track(raw);
+      assert.equal(address(h.scope[name]), expected); assert.notEqual(h.api.getState().startup.firstPlayinfoAt, null, raw);
+      h.api.setConfig({ selection: 'fixed' }); assert.equal(h.api.getViewState().needReload, true, raw);
+    }
+  }
+  const h = harness({ session: true }), ordinary = { host: 'https://live.example.com', extra: '' };
+  h.scope.__NEPTUNE_IS_MY_WAIFU__ = { data: { url_info: [{ host: `https://${numeric}`, extra: '' }, ordinary] } };
+  assert.deepEqual(h.scope.__NEPTUNE_IS_MY_WAIFU__.data.url_info, [ordinary]);
+  assert.notEqual(h.api.getState().startup.firstPlayinfoAt, null);
+});
+
 test('analytics URLs embedding media retain native arguments and cannot replace the last media host or recovery source', async () => {
   const response = new Response('ok', { headers: { 'content-type': 'application/octet-stream' } });
   response.clone = () => { throw new Error('native analytics response must remain untouched'); };
