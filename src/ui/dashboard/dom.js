@@ -28,7 +28,7 @@ export function text(node, value) {
   const next = value === null || value === undefined ? '' : String(value);
   if (node && node.textContent !== next) node.textContent = next;
 }
-export function show(node, visible) { if (node && node.hidden === !!visible) node.hidden = !visible; }
+export function show(node, visible) { node?.toggleAttribute('hidden', !visible); }
 export function toggle(node, name, on) { node?.classList.toggle(name, !!on); }
 
 // A value and its unit as two nodes: <strong>4.82 <small>MB/s</small></strong>.

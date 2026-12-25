@@ -272,6 +272,15 @@ test('only a loaded tab that never answered is asked to reload after an install 
   await english.locator('#notice').getByText('After BiliSmooth is installed or updated, reload the tab to connect.').waitFor();
 });
 
+test('the sidebar speed chart hides without samples', async t => {
+  const speedSamples = Array.from({ length: 10 }, (_, index) => ({ at: Date.now() - (10 - index) * 1000, mbps: 40 }));
+  const page = await open(t, { overrides: { speedSamples } }), chart = page.locator('#live-chart');
+  await chart.waitFor();
+  await page.evaluate(() => { fx.tabs = []; return BiliSmoothLive.refresh(true); });
+  await page.waitForFunction(() => BiliSmoothView.status() === 'no-tab');
+  await chart.waitFor({ state: 'hidden' });
+});
+
 test('diagnostics download as a file; clearing the log waits for confirmation', async t => {
   const page = await open(t, { hash: 'logs' });
   const download = page.waitForEvent('download');
