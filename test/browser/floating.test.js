@@ -313,6 +313,34 @@ test('positions stored by 2.8.x and 3.0.0 still load', async () => {
   }
 });
 
+test('a relayout, opening the panel or collapsing it during the snap still ends at the edge', async () => {
+  for (const [disturb, panel] of [[() => document.querySelector('#outside').classList.add('changed')], [() => BiliSmoothFloating.open()],
+    [() => { fixture.state.mediaGeneration = 2; fixture.notify(); }, true]]) {
+    const { page, context, host } = await fixture();
+    await host.waitFor({ state: 'visible' });
+    if (panel) { await page.evaluate(() => BiliSmoothFloating.open()); await page.waitForTimeout(500); }
+    await dragTo(page, host, 28, 300);
+    await page.evaluate(code => document.addEventListener('pointerup', () => setTimeout(new Function('(' + code + ')()'), 40), { once: true }), disturb.toString());
+    await page.mouse.up(); await page.waitForTimeout(500);
+    assert.equal((await gaps(page, host)).left, 8, disturb.toString());
+    assert.equal((await stored(page)).snapX, 'left');
+    await context.close();
+  }
+});
+
+test('a click on the control during the snap still ends at the edge', async () => {
+  const { page, context, host } = await fixture();
+  await host.waitFor({ state: 'visible' });
+  await dragTo(page, host, 28, 300);
+  await page.mouse.up(); await page.mouse.down(); await page.mouse.up();
+  await page.waitForTimeout(500);
+  assert.equal(await phase(page), 'panel');
+  assert.equal((await gaps(page, host)).left, 8);
+  await page.setViewportSize({ width: 1500, height: 900 }); await page.waitForTimeout(120);
+  assert.equal((await gaps(page, host)).left, 8);
+  await context.close();
+});
+
 test('theme, accent, language and reduced motion follow the settings; a new video collapses the panel', async () => {
   const { page, context, host } = await fixture({ reducedMotion: 'reduce', colorScheme: 'dark', state: { config: { lang: 'en', accent: 'teal' } } });
   await host.waitFor({ state: 'visible' });

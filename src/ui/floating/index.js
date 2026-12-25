@@ -339,7 +339,7 @@ function boot(scope) {
     if (document.hidden) { conceal('document-hidden'); return; }
     if (drag) { deferredLayout = true; return; }
     deferredLayout = false;
-    stopPositionAnimation(true);
+    stopPositionAnimation(false);
     const bounds = viewport(scope), maxHeight = Math.max(0, bounds.height - 2 * INSET), maxWidth = Math.max(0, bounds.width - 2 * INSET);
     if (maxWidth < 44 || maxHeight < 44) { conceal('viewport-too-small'); return; }
     // Page regions matter only while a corner is being chosen or the placement settles.
@@ -404,7 +404,7 @@ function boot(scope) {
       return;
     }
     const old = visible().getBoundingClientRect(), oldPhase = phase, hadFocus = !!shadow.activeElement?.matches(':focus-visible');
-    stopPositionAnimation(true);
+    stopPositionAnimation(false);
     if (!anchor && !host.hidden) captureAnchor(host.getBoundingClientRect(), true);
     stopMorph();
     closeMenu();
@@ -545,6 +545,7 @@ function boot(scope) {
     drag = null;
     host.dataset.dragging = 'false';
     if (ended.mover.hasPointerCapture?.(ended.id)) ended.mover.releasePointerCapture(ended.id);
+    if (ended.held && !ended.moved) { ({ anchor, snapped } = ended.held); queueLayout(); }
     if (!cancel && deferredLayout) place(false);
     if (ended.moved) {
       suppressClickUntil = scope.performance.now() + 450;
@@ -559,11 +560,12 @@ function boot(scope) {
     if (event.composedPath().some(node => node instanceof scope.Element && node !== mover && node.matches?.('button') && mover.contains(node))) return;
     touchEntry = event.pointerType === 'touch' && phase === 'edge';
     clearHover();
+    const held = positionAnimation && { anchor, snapped };
     stopPositionAnimation(true);
     stopMorph();
     closeMenu();
     const rect = host.getBoundingClientRect();
-    drag = { id: event.pointerId, pointerType: event.pointerType, mover, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false };
+    drag = { held, id: event.pointerId, pointerType: event.pointerType, mover, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false };
     settle = null;
     host.dataset.dragging = 'pending';
     if (event.pointerType === 'mouse') event.preventDefault();
