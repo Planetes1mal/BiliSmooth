@@ -65,7 +65,7 @@ export const strings = Object.freeze({
   noTab: ['没有打开的 B站视频', 'No Bilibili video is open'], noTabDetail: ['在 B站打开一个视频，这里会自动连上。', 'Open a video on Bilibili and this page connects by itself.'],
   waitVideo: ['已连接，等待视频开始', 'Connected; waiting for the video to start'],
   noResponse: ['视频页没有响应', 'The video tab is not responding'], noResponseDetail: ['它可能正在刷新。稍后重试，或者刷新视频页。', 'It may be reloading. Try again, or reload the video.'],
-  stale: ['需要刷新视频页', 'Reload the video tab'], staleDetail: ['扩展已经更新，刷新后才能连接。', 'BiliSmooth was updated. Reload the tab to connect.'],
+  stale: ['需要刷新视频页', 'Reload the video tab'], staleDetail: ['安装或更新扩展后，刷新视频页才能连接。', 'After BiliSmooth is installed or updated, reload the tab to connect.'],
   readFailed: ['读取设置失败', 'Could not read settings'], readFailedDetail: ['这里显示的可能不是最新设置。', 'What you see here may be out of date.'], reconnect: ['重新连接', 'Reconnect'],
   loadFailed: ['仪表盘没有加载完整，请刷新这个页面。', 'The dashboard did not load fully. Refresh this page.'],
 

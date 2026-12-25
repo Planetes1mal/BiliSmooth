@@ -41,11 +41,12 @@ function install({ version, state, config, tabs }) {
         if (message.action === 'patch') { await fx.hold; Object.assign(fx.config, message.patch); }
         return { ok: true, result: clone(fx.config) };
       } },
-    tabs: { async query() { return clone(fx.tabs); }, async getCurrent() { return { id: 9 }; }, async update(id) { return { id, windowId: 1 }; },
+    tabs: { async query() { return clone(fx.tabs); }, async get(id) { return clone(fx.tabs.find(tab => tab.id === id)); }, async getCurrent() { return { id: 9 }; }, async update(id) { return { id, windowId: 1 }; },
       async reload(id) { fx.reloads.push(id); },
       async sendMessage(tabId, message) {
         fx.calls.push({ tabId, ...clone(message) });
         if (fx.silent) return undefined;
+        if (fx.tabs.find(tab => tab.id === tabId)?.unreachable) throw Error('Could not establish connection. Receiving end does not exist.');
         await fx.tabHold;
         if (['config', 'applyRoute', 'reload'].includes(message.action) && fx.failConfig) return { ok: false, error: 'settings-save-failed' };
         if (message.action === 'config') Object.assign(fx.config, message.patch);
@@ -251,6 +252,24 @@ test('an outdated tab asks for a reload; without a tab settings go to the backgr
   await empty.getByRole('radio', { name: '深色' }).check();
   const [patch] = await waitSent(empty, 1, 'patch');
   assert.deepEqual(patch, { action: 'patch', patch: { theme: 'dark' }, channel: 'bilismooth-settings' });
+});
+
+test('only a loaded tab that never answered is asked to reload after an install or update', async t => {
+  const tab = { id: 41, windowId: 1, active: false, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/', unreachable: true };
+  const page = await open(t, { tabs: [{ ...tab, status: 'loading' }], expect: 'no-response' }), notice = page.locator('#notice');
+  await notice.getByText('视频页没有响应').waitFor();
+  await page.evaluate(() => { fx.tabs[0].status = 'complete'; return BiliSmoothLive.refresh(true); });
+  await notice.getByText('安装或更新扩展后，刷新视频页才能连接。').waitFor();
+  await notice.getByRole('button', { name: '刷新视频页' }).click();
+  assert.deepEqual(await page.evaluate(() => fx.reloads), [41]);
+  await page.evaluate(() => BiliSmoothLive.refresh(true));
+  assert.equal(await page.evaluate(() => BiliSmoothView.status()), 'connecting', 'a requested reload is under way');
+  await page.evaluate(() => { fx.tabs[0].unreachable = false; return BiliSmoothLive.refresh(true); });
+  assert.equal(await page.evaluate(() => BiliSmoothView.status()), 'connected');
+  await page.evaluate(() => { fx.tabs[0].unreachable = true; return BiliSmoothLive.refresh(true); });
+  assert.equal(await page.evaluate(() => BiliSmoothView.status()), 'no-response', 'this build already answered in that tab');
+  const english = await open(t, { tabs: [{ ...tab, status: 'complete' }], settings: { lang: 'en' }, expect: 'stale' });
+  await english.locator('#notice').getByText('After BiliSmooth is installed or updated, reload the tab to connect.').waitFor();
 });
 
 test('diagnostics download as a file; clearing the log waits for confirmation', async t => {

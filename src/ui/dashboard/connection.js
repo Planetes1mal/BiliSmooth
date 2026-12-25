@@ -10,6 +10,7 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
   const state = { status: 'connecting', tabs: [], tabId: Number(new URLSearchParams(location.search).get('tab')) || null,
     snapshot: null, config: settings.normalize({}), readFailed: false, loadFailed: false, motion: true };
   let generation = 0, issued = 0, applied = 0, timer = null, pending = false, closed = false, tabTimer = null, reloadingUntil = 0;
+  const answered = new Set();
   const connected = () => state.status === 'connected';
 
   function setStatus(status) { state.status = status; if (status !== 'connected') state.snapshot = null; }
@@ -44,12 +45,19 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
     onChange();
     return moved;
   }
+  async function unreachable(tabId, error) {
+    const orphaned = /Receiving end does not exist/i.test(error?.message || '') && !answered.has(tabId) && Date.now() >= reloadingUntil;
+    const tab = orphaned ? await api.tabs.get(tabId).catch(() => null) : null;
+    throw tab?.status === 'complete' ? Error('stale-script') : error;
+  }
   async function request(action, patch) {
-    if (!state.tabId) throw Error('no-video');
-    const reply = await api.tabs.sendMessage(state.tabId, { channel: 'bilismooth', action, patch }, { frameId: 0 });
+    const tabId = state.tabId;
+    if (!tabId) throw Error('no-video');
+    const reply = await api.tabs.sendMessage(tabId, { channel: 'bilismooth', action, patch }, { frameId: 0 }).catch(error => unreachable(tabId, error));
     if (!reply?.ok) throw Error(reply?.error || 'no-response');
     // A tab that still runs an older build answers with its own version; it needs a reload.
     if (action !== 'diagnostics' && reply.result?.version !== manifestVersion) throw Error('stale-script');
+    answered.add(tabId);
     return reply.result;
   }
 
