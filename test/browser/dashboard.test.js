@@ -1,5 +1,3 @@
-// The built dashboard (dist/extension/control) against a stubbed chrome API: what it sends, what it
-// shows for unknown values, and how it reports failures. Run `npm run build` first.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -25,7 +23,6 @@ let browser;
 before(async () => { browser = await chromium.launch({ headless: true, args: ['--mute-audio'] }); });
 after(async () => { await browser?.close(); });
 
-// Runs in the page: answers like content.js/background.js and records every message.
 function install({ version, state, config, tabs }) {
   const clone = value => JSON.parse(JSON.stringify(value));
   const fx = window.fx = { calls: [], reloads: [], config: { ...config }, state, failConfig: false, version, tabs };
@@ -95,7 +92,6 @@ test('server choices send the documented patch or command', async t => {
     { action: 'config', patch: { enabled: true, selection: 'auto' } },
     { action: 'applyRoute', patch: { host: hw } }]);
   await page.locator(`label.ropt[data-choice="auto"]`).click();
-  // A server the user adds is validated, then joins the saved list without changing the choice.
   const bcache = 'cn-jxnc-cmcc-bcache-06.bilivideo.com', box = page.getByRole('textbox', { name: '自定义线路' });
   await box.fill('upos-sz-mirrorali.bilivideo.com:8082');
   await page.getByRole('button', { name: '添加' }).click();
@@ -105,14 +101,12 @@ test('server choices send the documented patch or command', async t => {
   await page.getByRole('button', { name: '添加' }).click();
   const added = (await waitSent(page, 5, 'config', 'applyRoute')).at(-1);
   assert.deepEqual({ action: added.action, patch: added.patch }, { action: 'config', patch: { customHosts: [bcache] } });
-  // It is chosen like any server; removing the fixed server returns to Automatic.
   await page.locator(`label.ropt[data-choice="${bcache}"]`).click();
   assert.deepEqual((await waitSent(page, 2, 'applyRoute')).at(-1).patch, { host: bcache });
   await page.getByRole('button', { name: '删除cn-jxnc-cmcc-bcache-06' }).click();
   assert.deepEqual((await waitSent(page, 7, 'config', 'applyRoute')).at(-1).patch, { customHosts: [], selection: 'auto', pcdnHost: cos });
   await page.locator(`label.ropt[data-choice="${bcache}"]`).waitFor({ state: 'detached' });
   assert.equal((await sent(page, 'applyRoute')).length, 2, 'removing does not choose the row');
-  // The Overview quick select uses the same commands.
   await page.locator('.nav a[data-page="overview"]').click();
   await page.locator('.quick select').selectOption(ali);
   assert.deepEqual((await waitSent(page, 3, 'applyRoute')).at(-1).patch, { host: ali });
@@ -135,7 +129,6 @@ test('each measured server names the best quality of this video its speed likely
   const session = { races: [], switches: [], representations: [video(120, 12e6), video(80, 2e6, true), video(64, 1e6)],
     hosts: [{ host: cos, goodputBps: 18e6 }, { host: ali, goodputBps: 3e6 - 1 }, { host: hw, goodputBps: 1e6 }] };
   const labels = page => page.locator('.hostrows .fit').evaluateAll(nodes => nodes.slice(0, 3).map(node => [node.textContent, node.classList.contains('warn')]));
-  // 1.5× headroom over bit rate × rate; amber when the 1080P being played is not covered.
   const normal = await open(t, { hash: 'routes', overrides: { session } });
   assert.deepEqual(await labels(normal), [['预计够 4K', false], ['预计够 720P', true], ['可能卡顿', true]]);
   const fast = await open(t, { hash: 'routes', overrides: { session, rate: 2 }, settings: { lang: 'en' } });
@@ -208,7 +201,6 @@ test('a background save that ends after the tab answers again keeps the tab stat
   const page = await open(t, { hash: 'settings' });
   await page.evaluate(() => { fx.silent = true; return BiliSmoothLive.refresh(true); });
   await page.waitForFunction(() => BiliSmoothView.status() === 'no-response');
-  // A poll is already waiting on the tab when the setting changes; the tab answers before the background does.
   await page.evaluate(() => {
     fx.silent = false; fx.tabHold = new Promise(resolve => { fx.answer = resolve; }); fx.hold = new Promise(resolve => { fx.release = resolve; });
     BiliSmoothLive.refresh(true);
@@ -239,7 +231,6 @@ test('custom hosts, blocked videos and the entry preview read as in the floating
   const custom = 'upos-sz-mirrorcustom.bilivideo.com';
   const page = await open(t, { hash: 'routes', settings: { selection: 'auto', pcdnHost: custom } });
   await page.locator(`label.ropt[data-choice="${custom}"]`).waitFor();
-  // The saved list is full at eight servers.
   const own = Array.from({ length: 8 }, (_, index) => `upos-sz-mirror${index}x.bilivideo.com`);
   const full = await open(t, { hash: 'routes', settings: { customHosts: own } });
   assert.equal(await full.locator('.hostrows .remove:not([hidden])').count(), 8);

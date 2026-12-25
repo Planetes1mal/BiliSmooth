@@ -1,5 +1,3 @@
-// Settings: the floating control (shown or not, collapsed display, position), playback, appearance, compatibility
-// and Restore defaults. Every change saves at once.
 import settings from '../../../core/settings.js';
 import * as format from '../../shared/format.js';
 import { icon, mark } from '../../shared/icons.js';
@@ -9,15 +7,12 @@ import { T, segmented, toggle, line } from './parts.js';
 
 const accentKeys = { blue: 'accentBlue', teal: 'accentTeal', green: 'accentGreen', orange: 'accentOrange', pink: 'accentPink', graphite: 'accentGraphite' };
 const entryKeys = { icon: 'entryIcon', buffer: 'entryBuffer', speed: 'entrySpeed', combined: 'entryCombined' };
-// The two-column width; dashboard.css uses the same media query.
 const WIDE = '(min-width: 1440px)';
 
 export function createSettings(stack, app) {
   const save = key => value => app.save({ [key]: value });
   const card = (key, ...children) => h('section.card', h('h2', { 'data-t': key }), ...children);
 
-  // Floating control: whether it shows on video pages, then the four collapsed displays, each previewing the current
-  // numbers. While it is off the rest of the card dims but still saves, for when it is turned on again.
   const shown = toggle('showFloating', save('showFloating'));
   const tiles = settings.floatingEntryTypes.map(type => {
     const input = h('input', { type: 'radio', name: 'entry', value: type, onchange: () => input.checked && app.save({ floatingEntryType: type }) });
@@ -60,8 +55,6 @@ export function createSettings(stack, app) {
   const restore = h('button.btn.danger', { type: 'button', 'data-t': 'restoreDefaults', onclick: restoreDefaults });
   const reset = h('section.card.reset-card', h('div', h('b', { 'data-t': 'restoreDefaults' }), h('p', { 'data-t': 'restoreDetail' })), restore);
 
-  // Wide windows show two columns: how things look on the left; playback and what Restore defaults resets on
-  // the right. The cards move rather than reorder visually, so reading and Tab order follow what is seen.
   const wide = matchMedia(WIDE), left = h('div.col'), right = h('div.col');
   function arrange() {
     const focused = stack.contains(document.activeElement) ? document.activeElement : null;
@@ -72,7 +65,6 @@ export function createSettings(stack, app) {
   arrange();
   wide.addEventListener('change', arrange);
 
-  // Server and playback settings return to defaults; appearance, the floating control's settings and the log stay.
   async function restoreDefaults() {
     if (!await app.confirm({ title: 'restoreQuestion', detail: 'restoreDetail', accept: 'restore' })) return;
     const { theme, lang, accent, floatingEntryType, showFloating } = app.config;

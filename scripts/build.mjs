@@ -1,6 +1,3 @@
-// Builds dist/extension: the MAIN-world bundle (core + page modules by esbuild, then the UI
-// scripts appended as classic scripts), the classic settings scripts for content.js and
-// background.js, the dashboard files and the packaged documents.
 import { mkdir, readFile, writeFile, rename, lstat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +23,6 @@ async function bundle(entry, globalName) {
   for (const input of Object.keys(result.metafile.inputs)) sourceSha256[input] = hash(await readFile(inside(input)));
   return result.outputFiles[0].text;
 }
-// The floating control runs after the core in the same MAIN-world file: Motion first (a classic script that
-// publishes BiliSmoothMotion), then the floating bundle, which reads BiliSmoothRuntime and BiliSmoothSettings.
 const motionBytes = await readFile(inside('src/ui/motion-runtime.js'));
 sourceSha256['src/ui/motion-runtime.js'] = hash(motionBytes);
 const playback = await bundle('src/page/main.js') + '\n' + motionBytes.toString() + '\n' + await bundle('src/ui/floating/index.js');
@@ -56,7 +51,6 @@ for (const size of [16, 32, 48, 128]) {
 manifest.icons = iconPaths;
 manifest.action.default_icon = { ...iconPaths };
 outputs.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
-// The dashboard: one bundle, one stylesheet (shared tokens first), the page and the third-party licenses.
 outputs.set('control/app.js', Buffer.from(await bundle('src/ui/dashboard/main.js')));
 const cssInputs = ['src/ui/shared/tokens.css', 'src/ui/dashboard/dashboard.css'];
 const cssBytes = await Promise.all(cssInputs.map(file => readFile(inside(file))));
@@ -77,7 +71,6 @@ outputs.set('BUILD.json', Buffer.from(JSON.stringify({ version: pkg.version, val
   bundle: 'playback.js', sourceSha256: Object.fromEntries(Object.entries(sourceSha256).sort()),
   outputSha256: Object.fromEntries([...outputs].map(([file, bytes]) => [file, hash(bytes)])) }, null, 2) + '\n'));
 
-// Read all inputs before output mutation; retain the previous installable build.
 const out = inside('dist/extension'), stage = inside(`dist/.extension-candidate-${process.pid}`);
 try { await lstat(stage); throw new Error('Build staging path already exists'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 for (const [file, bytes] of outputs) { await mkdir(path.dirname(path.join(stage, file)), { recursive: true }); await writeFile(path.join(stage, file), bytes); }

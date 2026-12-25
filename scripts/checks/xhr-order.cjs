@@ -1,5 +1,3 @@
-// Native Chromium XHR ordering regression. The local server produces real events.
-// No dispatchEvent, readiness/status overrides, media playback or remote service traffic.
 'use strict';
 const http = require('node:http'), fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
 const { chromium } = require('playwright');
@@ -18,7 +16,6 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   let browser;
-  // The interceptor is an ES module; bundle it as a classic script that publishes BiliSmoothRequestInterceptor.
   const bundled = await require('esbuild').build({ absWorkingDir: root, entryPoints: ['src/page/request-interceptor.js'], bundle: true, format: 'iife',
     globalName: 'BiliSmoothRequestInterceptor', platform: 'browser', target: ['chrome120'], write: false });
   const source = bundled.outputFiles[0].text;
@@ -43,7 +40,6 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
         const xhr = new XMLHttpRequest(), eventName = kind.startsWith('http-') ? kind.slice(5) : kind === 'success' ? 'load' : kind;
         const terminal = new Promise(resolve => xhr.addEventListener('loadend', resolve));
         const eligible = () => eventName !== 'readystatechange' || xhr.readyState === 4;
-        // These consumers intentionally register before open().
         const first = () => {
           if (!eligible()) return;
           consumerOrder.push('first'); events.push({ who: 'consumer', event: eventName, status: xhr.status, observedTarget: target });
@@ -60,8 +56,6 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
         if (kind === 'timeout') xhr.timeout = 40;
         xhr.send(); if (kind === 'abort') setTimeout(() => xhr.abort(), 10);
         await terminal; const retried = await retry;
-        // Native event listeners have microtask checkpoints between callbacks.
-        // Observe the whole loadend dispatch before reading the events.
         await new Promise(resolve => setTimeout(resolve, 0));
         return { scenario, events, consumerOrder, zeroStatusBeforeTerminal, retry: retried };
       }, scenario));

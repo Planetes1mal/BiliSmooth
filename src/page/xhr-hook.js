@@ -1,5 +1,3 @@
-// Wraps XMLHttpRequest: routes media addresses at send, reports every request's lifecycle
-// from the native events, and prepares textual playinfo responses on read.
 import { readUrl, textual, relevant, signalText } from './request-rules.js';
 
 export function installXhrHook({ scope, json, parse, stringify, now, route, begin, transfer, transform, fragmentKey, onSent }) {
@@ -36,16 +34,11 @@ export function installXhrHook({ scope, json, parse, stringify, now, route, begi
     if (earlyListeners.has(xhr)) return;
     const listeners = [];
     const register = (name, callback) => { xhr.addEventListener(name, callback, true); listeners.push([name, callback]); };
-    // XHR is a target-only EventTarget in Chromium: capture alone cannot
-    // overtake a previously registered player listener. Register on the
-    // native instance before returning it from the constructor instead.
     for (const [event, result] of [['timeout','timeout'], ['error','network-error'], ['abort','aborted']]) register(event, () => {
       const tx = transactions.get(xhr); if (tx?.sent) outcome(tx, result);
     });
     const httpFailure = () => {
       const tx = transactions.get(xhr), status = Number(xhr.status) || 0;
-      // DONE/status 0 also precedes abort and timeout. Wait for their native
-      // event rather than turning cancellation into a network failure.
       if (tx?.sent && xhr.readyState === 4 && status > 0 && (status < 200 || status >= 300)) outcome(tx, 'http-error');
     };
     register('readystatechange', httpFailure); register('load', httpFailure);
@@ -79,7 +72,7 @@ export function installXhrHook({ scope, json, parse, stringify, now, route, begi
       const previous = Object.getOwnPropertyDescriptor(xhr, name);
       if (!desc?.get || previous?.configurable === false) continue;
       const get = function () {
-        const value = desc.get.call(this); // Preserve native receiver and responseType errors first.
+        const value = desc.get.call(this);
         if (this !== xhr) return value;
         prepare();
         return !tx.prepared ? value : name === 'response' && xhr.responseType === 'json' ? tx.prepared.value : tx.prepared.text;
@@ -90,13 +83,10 @@ export function installXhrHook({ scope, json, parse, stringify, now, route, begi
   function open(method, address, ...remaining) {
     const previous = transactions.get(this);
     if (previous) {
-      // A player can reuse a completed request in readystatechange/onload,
-      // before its loadend reports the body. Save that success before open
-      // resets the native status, URL and response fields.
       if (previous.sent && this.readyState === 4 && this.status >= 200 && this.status < 300) outcome(previous, 'complete', true);
       detach(previous, true);
     }
-    attachEarly(this); // Also support an instance created before installation.
+    attachEarly(this);
     const sourceUrl = readUrl(address) || String(address);
     const returned = Reflect.apply(original.open, this, [method, address, ...remaining]);
     const tx = { xhr: this, sourceUrl, url: sourceUrl, method: String(method).toUpperCase(), range: '', bytes: 0, firstByteAt: null, listeners: [], fields: [], token: null, sent: false, finished: false, loaded: false };
@@ -114,7 +104,6 @@ export function installXhrHook({ scope, json, parse, stringify, now, route, begi
     const tx = transactions.get(this);
     if (!tx || tx.sent) return Reflect.apply(original.send, this, arguments);
     const destination = route(tx.sourceUrl, { range: tx.range, transport: 'xhr' });
-    // Reopening OPENED/unsent XHR clears headers. Replay its original call state.
     if (destination !== tx.url && this.readyState === 1) {
       const { responseType, timeout, withCredentials } = this;
       Reflect.apply(original.open, this, [tx.openArgs[0], destination, ...tx.openArgs.slice(1)]);
@@ -127,8 +116,6 @@ export function installXhrHook({ scope, json, parse, stringify, now, route, begi
     listen(tx, 'progress', event => { tx.bytes = Math.max(tx.bytes, Number(event.loaded) || 0); transfer(tx.token, { status: Number(tx.xhr.status) || 0, responseUrl: tx.xhr.responseURL || '', bytes: tx.bytes, outcome: 'progress', ...measured(tx, tx.bytes) }, 'progress'); });
     listen(tx, 'load', () => { if (transactions.get(tx.xhr) === tx && tx.xhr.readyState === 4) { tx.loaded = true; tx.prepare?.(); } });
     listen(tx, 'loadend', event => {
-      // A consumer can reopen this same native instance inside error/load.
-      // Its old dispatch may continue with loadend after the retry opened.
       if (transactions.get(tx.xhr) !== tx || !tx.finished && tx.xhr.readyState !== 4) return;
       const status = Number(tx.xhr.status) || 0, success = status >= 200 && status < 300 && tx.loaded;
       outcome(tx, success ? 'complete' : status ? 'http-error' : 'network-error', success, event.loaded);

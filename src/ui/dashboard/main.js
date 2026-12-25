@@ -1,5 +1,3 @@
-// Dashboard entry: wires the connection to the frame (sidebar, top bar, notice, toast, dialog) and
-// the four pages. Every render reads the latest tab state; settings edits show at once and save in order.
 import settings from '../../core/settings.js';
 import { translator } from '../shared/strings.js';
 import * as format from '../shared/format.js';
@@ -23,7 +21,6 @@ let lang = null, t = translator('zh'), page = null, failedEdit = null, renderQue
 const pending = new Map(), busy = new Set();
 const conn = createConnection({ buildVersion, onChange: queueRender, onSelect: () => { failedEdit = null; } });
 
-// What pages read. `config` already includes edits that are still saving.
 const app = {
   get t() { return t; }, get lang() { return lang; },
   get connected() { return conn.connected(); }, get view() { return conn.state.snapshot; },
@@ -32,8 +29,6 @@ const app = {
   busy: key => busy.has(key),
   motionOn: () => conn.state.motion && !reduced.matches && !document.hidden,
   name: host => format.serverName(host, lang),
-  // Every server the user can pin: the built-in list, the user's own servers as edited here (a save may still be
-  // pending), and a fixed host from before the list existed, as in the floating menu.
   hosts: () => [...new Set([...settings.fixedHosts, ...app.own(), app.config.pcdnHost])],
   own: () => app.config.customHosts,
   save, choose, act, go, toast, confirm, test, addHost, removeHost, render: queueRender,
@@ -41,7 +36,6 @@ const app = {
   exportDiagnostics, clearLog
 };
 
-// ---------- saving ----------
 function save(patch, { action = 'config', done = 'saved' } = {}) {
   const id = ++serial;
   pending.set(id, action === 'applyRoute' ? choicePatch(patch.host) : settings.patch(patch));
@@ -54,12 +48,10 @@ function save(patch, { action = 'config', done = 'saved' } = {}) {
   queue = run.catch(() => {});
   return run;
 }
-// Automatic, Bilibili default or a fixed host (docs: server choice semantics).
 function choose(choice) {
   if (choice === 'auto' || choice === 'default') return save(choicePatch(choice));
   if (settings.isCdnHost(choice)) return save({ host: choice }, { action: 'applyRoute' });
 }
-// A user's server joins the saved list and automatic racing; the current choice stays. 'full' when the list is full.
 function addHost(host) {
   const own = app.own();
   if (settings.fixedHosts.includes(host) || own.includes(host)) return 'listed';
@@ -67,18 +59,15 @@ function addHost(host) {
   save({ customHosts: [...own, host] });
   return 'added';
 }
-// A removed server is no longer used anywhere: when it was the fixed server, Automatic takes over.
 function removeHost(host) {
   const patch = { customHosts: app.own().filter(item => item !== host) };
   if (app.config.pcdnHost === host) Object.assign(patch, { selection: 'auto', pcdnHost: settings.defaults.pcdnHost });
   return save(patch);
 }
-// The dashboard's own failed edit, or an empty patch: the video page then sends its failed edit again.
 function retrySave() {
   if (failedEdit) return save(failedEdit.patch, { action: failedEdit.action });
   return save({});
 }
-// A one-off command from a button; the key keeps the button busy while it runs.
 async function act(key, action, patch, failed = 'actionFailed') {
   if (busy.has(key)) return null;
   busy.add(key); queueRender();
@@ -91,7 +80,6 @@ async function test() {
   if (result && result.retryAttempted === false) toast(t('testUnavailable'));
 }
 async function reloadWithSettings() {
-  // The save before the reload can fail; the tab then stays as it is.
   const result = await act('reload', 'reload', undefined, 'reloadFailed');
   if (result?.retryAttempted) conn.expectReload(); else if (result) toast(t('reloadFailed'), 'bad');
 }
@@ -108,7 +96,6 @@ async function clearLog() {
   if (await act('clear', 'clearEvents')) toast(t('logCleared'), 'ok');
 }
 
-// ---------- frame ----------
 function go(name, focus = true) {
   if (!PAGES.includes(name)) name = 'overview';
   const changed = page !== name;
@@ -147,7 +134,6 @@ function confirm({ title, detail, accept }) {
   });
 }
 
-// One notice at a time, most urgent first.
 function notice() {
   const s = conn.state, view = s.snapshot;
   if (s.readFailed || view?.reloadReasons?.includes('storage-read-failed'))
@@ -159,7 +145,6 @@ function notice() {
   if (s.status === 'stale') return { tone: 'warn', icon: 'alert', title: 'stale', detail: 'staleDetail', action: ['reload', true, () => conn.reloadVideo()] };
   if (s.status === 'no-response') return { tone: 'warn', icon: 'alert', title: 'noResponse', detail: 'noResponseDetail', action: ['retry', false, () => conn.refresh(true)] };
   const reason = view?.availability?.reason;
-  // The Overview banner already says why the video cannot play.
   if (reason && page !== 'overview') return { tone: 'err', icon: 'alert', title: reason, detail: reason + 'Detail' };
   if (view?.needReload && view.startupReady !== false && view.settingsSave?.status !== 'pending' && !pending.size)
     return { tone: 'warn', icon: 'refresh', title: 'applyReload', action: ['reload', true, reloadWithSettings, 'reload'] };
@@ -223,7 +208,6 @@ function render() {
 }
 function queueRender() { if (!renderQueued) { renderQueued = true; queueMicrotask(render); } }
 
-// ---------- boot ----------
 for (const node of $$('[data-icon]')) node.outerHTML = node.dataset.icon === 'mark' ? `<span class="tile">${mark}</span>` : icon(node.dataset.icon);
 const picker = createPicker($('#picker'), app, conn);
 const pages = {
@@ -243,6 +227,5 @@ applyAppearance(app.config);
 go(location.hash.slice(1), false);
 conn.start().then(() => { if (conn.state.loadFailed) toast(t('loadFailed'), 'bad'); });
 
-// Read-only hooks for local checks and store captures (scripts/checks, scripts/store).
 globalThis.BiliSmoothView = Object.freeze({ getSnapshot: () => conn.state.snapshot, status: () => conn.state.status });
 globalThis.BiliSmoothLive = Object.freeze({ command: conn.command, refresh: conn.refresh });

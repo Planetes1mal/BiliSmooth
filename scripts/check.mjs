@@ -1,4 +1,3 @@
-// One entry point for every browser, CDN and benchmark check: node scripts/check.mjs <suite> [args].
 import { dispatch } from './lib/entry.mjs';
 
 const suites = {

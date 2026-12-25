@@ -1,8 +1,5 @@
-// What the UIs say about playback and the server choice, derived from the contract view.
 import { finite } from './format.js';
 
-// One of: disconnected, waiting, smooth, playing, paused, buffering, frozen, seeking, ended, error, blocked.
-// "smooth" needs recent, visible, healthy frame evidence (docs/architecture.md, Evidence).
 export function projectPlayback(view, connected = true, now = Date.now()) {
   if (!connected || !view) return 'disconnected';
   if (view.availability) return 'blocked';
@@ -22,19 +19,15 @@ export function projectPlayback(view, connected = true, now = Date.now()) {
 
 export const routingActive = config => !!config && config.enabled !== false;
 
-// The server choice as one value: 'auto', 'default' (Bilibili default) or a fixed host.
 export function serverChoice(config) {
   if (!routingActive(config)) return 'default';
   return config.selection === 'fixed' ? config.pcdnHost : 'auto';
 }
-// The settings patch for a choice. With a video tab, a fixed host goes through runtime.applyRoute instead.
 export function choicePatch(choice) {
   if (choice === 'default') return { enabled: false };
   return choice === 'auto' ? { enabled: true, selection: 'auto' } : { enabled: true, selection: 'fixed', pcdnHost: choice };
 }
 
-// Headline keys for the state banner, with a detail only where the headline cannot say why (availability).
-// Availability and routing-off outrank playback.
 export function statusKeys(view, state) {
   const reason = view?.availability?.reason;
   if (reason) return { tone: 'error', title: reason, detail: reason + 'Detail' };
@@ -43,7 +36,6 @@ export function statusKeys(view, state) {
   return { tone, title: state === 'disconnected' ? 'waiting' : state, detail: null };
 }
 
-// The last speed test in words, or null when there is nothing to report.
 export function testResult(view, t, name) {
   const delivery = view?.delivery;
   if (!delivery || delivery.status === 'native') return null;
@@ -55,7 +47,6 @@ export function testResult(view, t, name) {
   return { key: 'kept', text: t('resultKept', { host }) };
 }
 
-// Why "Test speed" cannot run now, or null when it can.
 export function testBlocker(view, t, now = Date.now()) {
   const delivery = view?.delivery;
   if (view?.availability) return t(statusKeys(view, 'blocked').detail);
@@ -68,14 +59,8 @@ export function testBlocker(view, t, now = Date.now()) {
   return delivery?.canTest ? null : t('testUnavailable');
 }
 
-// A measured speed must reach a quality's bit rate × playback rate × this margin before it is called likely enough:
-// above the kernel's 1.3× stuck margin, with room for audio and bit-rate peaks. A race reads at most 768 KiB, so
-// the result is an estimate, never a promise.
 export const QUALITY_HEADROOM = 1.5;
 
-// The current video's DASH qualities, best first: one row { id, height, bandwidth, current } per Bilibili quality
-// number. A quality takes the bit rate of the codec the player requested last, or its highest bit rate when that
-// codec does not offer it or nothing was requested yet. Empty when unknown.
 export function videoQualities(session) {
   const files = (Array.isArray(session?.representations) ? session.representations : [])
     .filter(rep => rep?.kind === 'video' && finite(rep.id) && finite(rep.bandwidth) && rep.bandwidth > 0);
@@ -88,9 +73,6 @@ export function videoQualities(session) {
     bandwidth: rep.bandwidth, current: files.some(file => file.requested && file.id === rep.id) })).sort((a, b) => b.id - a.id);
 }
 
-// What a measured speed is likely enough for at this playback rate: { quality, short }, where quality is the best
-// row it covers with headroom (null: likely to stutter even at the lowest) and short says it does not cover the
-// quality being played. Null when the speed or the qualities are unknown.
 export function qualityFit(goodputBps, qualities, rate) {
   if (!finite(goodputBps) || goodputBps < 0 || !Array.isArray(qualities) || !qualities.length) return null;
   const need = (finite(rate) && rate > 0 ? rate : 1) * QUALITY_HEADROOM, covers = row => goodputBps >= row.bandwidth * need;
@@ -98,9 +80,6 @@ export function qualityFit(goodputBps, qualities, rate) {
   return { quality, short: !quality || !!current && !covers(current) };
 }
 
-// Per-server measurements for the Servers page, keyed by host. A server that served playback keeps its playback
-// measurement; a server measured only by a speed test takes its newest completed video sample of the current network
-// epoch: the whole request, first byte included, over at most 768 KiB, so it is a rough reading.
 export function serverMeasurements(session, networkEpoch) {
   const rows = new Map((Array.isArray(session?.hosts) ? session.hosts : []).filter(row => row?.host).map(row => [row.host, row]));
   const tested = new Map();

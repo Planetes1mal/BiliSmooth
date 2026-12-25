@@ -1,6 +1,3 @@
-// Title, canonical page URL and public cover of the current video, read from the page itself.
-// Titles and covers arrive independently during navigation; the previous video's metadata is
-// never shown under the new video.
 export function createVideoMeta({ scope, document }) {
   let meta = { title: '', url: '', coverUrl: '' }, knownTitle = '', pendingTitle = null, previousCover = '';
   function pageUrl() {
@@ -30,8 +27,6 @@ export function createVideoMeta({ scope, document }) {
       const previousUrl = meta.url;
       previousCover = meta.coverUrl || previousCover;
       meta = { title: '', url, coverUrl: '' };
-      // A route can change before its title and cover. Keep the previous video's
-      // metadata out of the new video's card while its DOM is still catching up.
       if (previousUrl && title === knownTitle) pendingTitle = title;
     }
     if (!url) { knownTitle = title; return; }

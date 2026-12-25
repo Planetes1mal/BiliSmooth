@@ -1,13 +1,9 @@
-// Browser integration for one window: fetch, XHR, JSON.parse and the playinfo globals.
-// Routing and recovery are injected decisions; this layer only observes and applies them.
 import { protectCapabilitySlots } from './sharing-guard.js';
 import { installPayloadHooks } from './payload-hooks.js';
 import { installFetchHook } from './fetch-hook.js';
 import { installXhrHook } from './xhr-hook.js';
 import { createSyntheticTimeouts } from './synthetic-timeout.js';
 
-// options: scope, active(), route(url, detail), prepare(payload, source), begin(info), onTransfer(type, token, detail),
-// fragmentKey(url, range), onSynthetic(event), sharingPolicy, onSharingBlock(name).
 export function install(options) {
   const scope = options.scope || globalThis;
   const json = scope.JSON || JSON, parse = json.parse, stringify = json.stringify;

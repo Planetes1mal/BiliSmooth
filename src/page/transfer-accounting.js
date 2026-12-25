@@ -1,6 +1,3 @@
-// Turns the kernel's request, progress and transfer events into the session's byte counters,
-// actual hosts, speed windows and startup milestones. Only the current media generation and
-// network epoch count.
 export function createTransferAccounting({ now, wallNow, catalog, speed, startup, log, hostOf, context }) {
   const requests = new Map();
   const counters = { switches: 0, bytes: 0, videoBytes: 0, audioBytes: 0 };

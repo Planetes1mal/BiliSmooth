@@ -1,6 +1,4 @@
 'use strict';
-// Signed-in checks reuse the dedicated test browser's Bilibili login. Cookies are read
-// live from that profile and handed to isolated fresh profiles, which the checks delete after each run.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -17,8 +15,6 @@ async function devBrowserInfo() {
   } catch { return null; }
 }
 
-// Reads the bilibili.com cookies of the dedicated profile: through the running
-// dev browser's debugging port, or by opening the profile briefly when it is closed.
 async function readLoginCookies() {
   if (await devBrowserInfo()) {
     const browser = await chromium.connectOverCDP(DEV_URL);
@@ -33,7 +29,6 @@ async function readLoginCookies() {
   finally { await context.close(); }
 }
 
-// Throws with the action the maintainer must take when no login is available.
 async function requireLoginCookies() {
   const cookies = await readLoginCookies();
   if (!cookies.length) throw Error('专用测试浏览器里没有 B 站登录：运行 npm run dev 并在该窗口登录一次。');

@@ -1,5 +1,3 @@
-// The page session: owns the kernel, the player observer and the settings sync, wires the
-// kernel's events into the session's accounting and publishes the runtime contract.
 import settings from '../core/settings.js';
 import { create as createCatalog } from '../core/media-observer.js';
 import { createKernel as defaultCreateKernel } from './playback-kernel.js';
@@ -57,7 +55,6 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
     observer.refresh(); if (observer.availability() && reason === 'manual') return false;
     networkTransport = connectionType();
     networkEpoch++; speed.reset();
-    // In-flight observations and the current media catalog survive network re-evaluation.
     kernel.resetNetwork(); log('network-reset', { reason }); notify(); return true;
   }
   function clearData() {
@@ -86,8 +83,6 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
   document.addEventListener('visibilitychange', () => observer.onVisibilityChange());
   scope.addEventListener('online', () => resetNetwork('online'));
   connection?.addEventListener('change', () => {
-    // This event also reports throughput/RTT estimates. Those measurements must
-    // not discard playback evidence for the current network.
     const previous = networkTransport; networkTransport = connectionType();
     if (previous && networkTransport && previous !== networkTransport) resetNetwork('connection-change');
   });

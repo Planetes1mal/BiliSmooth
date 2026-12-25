@@ -1,6 +1,3 @@
-// Local fixture for the dashboard's layout and controls: the built page (dist/extension/control) with a
-// stubbed chrome API and deterministic telemetry. Screenshots of every page in light/Chinese and
-// dark/English at 1280×800, plus layout checks at 900 px. This is not playback evidence.
 'use strict';
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -15,7 +12,6 @@ const PAGES = ['overview', 'routes', 'settings', 'logs'];
 const HOSTS = ['upos-sz-mirrorcosov', 'upos-sz-mirroraliov', 'upos-sz-mirrorhwov', 'upos-sz-mirrorali', 'upos-tf-all-hw', 'upos-sz-mirrorhw',
   'upos-sz-mirrorcos', 'upos-tf-all-tx', 'upos-sz-mirrorhwb'].map(name => name + '.bilivideo.com');
 
-// Runs in the page before the dashboard: a chrome API that answers like the content script and background.
 function installStub({ version, hosts, scenario, config }) {
   const clone = value => JSON.parse(JSON.stringify(value));
   const [cos, ali, hw] = hosts;

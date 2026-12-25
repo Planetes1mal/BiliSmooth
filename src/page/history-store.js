@@ -1,5 +1,3 @@
-// Regional challenger history in localStorage, keyed by time zone and language.
-// Removes the keys of retired ranking and feedback formats once at startup.
 import { createHistory } from '../core/playback-feedback.js';
 
 const LEGACY_PREFIXES = ['bilismooth.routing.rank.', 'biliSmooth.playback-feedback.v1.'];

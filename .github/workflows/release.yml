@@ -61,7 +61,6 @@ jobs:
               --title "BiliSmooth $RELEASE_VERSION" \
               --notes-file "local/build/release-notes-$RELEASE_VERSION.md"
           fi
-          # A release carries only the ZIP; a SHA256SUMS.txt left on this draft by an earlier run is removed.
           if gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json assets --jq '.assets[].name' | grep -qx 'SHA256SUMS.txt'; then
             gh release delete-asset "$RELEASE_TAG" SHA256SUMS.txt --repo "$GH_REPO" --yes
           fi

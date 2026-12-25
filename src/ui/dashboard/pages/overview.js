@@ -1,5 +1,3 @@
-// Overview: the state banner, four numbers, the 45 s speed chart, a quick server choice with the
-// last speed test, and the three latest log rows. Before a video plays, only the numbers show (as —).
 import * as format from '../../shared/format.js';
 import { icon, wave } from '../../shared/icons.js';
 import { projectPlayback, statusKeys, serverChoice, testResult, testBlocker } from '../../shared/playback.js';
@@ -60,7 +58,6 @@ export function createOverview(stack, app) {
 
     chart.update(series(view.speedSamples));
     text(ceiling, t('ceiling', { n: chart.ceiling() }));
-    // Changing servers cannot help a blocked video; the floating control says the same.
     select.render(serverChoice(config), !!view.availability);
     const outcome = testResult(view, t, app.name), blocker = outcome ? null : testBlocker(view, t);
     result.classList.toggle('done', !!outcome && !['testing', 'none'].includes(outcome.key));

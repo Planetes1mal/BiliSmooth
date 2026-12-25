@@ -1,5 +1,3 @@
-// Read-only views of the kernel: the compact delivery flags for the floating control and the
-// full per-video session record for the dashboard and diagnostics. Hosts only, never signed URLs.
 import { constants as C } from '../core/delivery-policy.js';
 
 export function createSnapshots({ document, wallNow, nativeFetch, config, active, delivery, ledger, race, interceptor, plainCopy, syntheticHistory, state }) {

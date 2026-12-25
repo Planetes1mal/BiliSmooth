@@ -1,7 +1,4 @@
 'use strict';
-// One disposable real-page inspection of the floating control: placement against the real player, the three
-// phases, the server menu, web and native full screen, and (with --themes) light/dark × zh/en screenshots.
-// Anonymous profile, no settings writes except --themes, no route changes and no media benchmark.
 const fs = require('node:fs/promises'), path = require('node:path');
 const { chromium } = require('playwright');
 const { createEvidenceOutput, assertBuildMatches } = require('../lib/evidence.cjs');
@@ -14,7 +11,6 @@ const report = { version, url, startedAt: new Date().toISOString(), viewport: { 
   scope: 'Real Bilibili page, anonymous disposable profile, built extension. Placement, phases, server menu, full screen. No playback benchmark.' };
 const check = (name, passed, detail) => report.checks.push({ name, passed: !!passed, ...(detail === undefined ? {} : { detail }) });
 
-// Runs in the page: geometry of the control against the viewport, the player and its native controls.
 function observe() {
   const host = document.getElementById('bilismooth-floating'), shadow = host?.shadowRoot;
   const rect = node => { if (!node) return null; const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
@@ -69,7 +65,6 @@ function observe() {
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.waitForTimeout(400);
     check('Escape twice returns to the entry', (await page.evaluate(observe)).phase === 'edge');
 
-    // Web full screen through the player's own button, then native full screen.
     const web = page.locator('.bpx-player-ctrl-web');
     if (await web.count()) {
       await page.locator('.bpx-player-container').hover(); await web.first().click({ force: true }); await page.waitForTimeout(800);

@@ -1,5 +1,3 @@
-// Headless harness: a fake window scope with a controllable clock, timers, storage, XHR and fetch,
-// running the real kernel (and optionally the real session) through dependency injection.
 import emitter from './emitter.cjs';
 import { createKernel } from '../../src/page/playback-kernel.js';
 import { createSession } from '../../src/page/session.js';

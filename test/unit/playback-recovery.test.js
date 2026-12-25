@@ -1,4 +1,3 @@
-// Real kernel, passive session and frame monitor with simulated media and network time.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import loadKernel from '../support/kernel-harness.js';
@@ -106,7 +105,6 @@ test('measured requests retry safely, disable unconfirmed synthetic timeouts and
 });
 
 test('a stuck audio Range is compared and retried once on the winner without moving the video', async () => {
-  // Recorded audio Ranges are 47-69 KiB, below the video minimum; MSE cannot play past missing audio.
   for (const scenario of ['stuck audio', 'audio header', 'buffered audio']) {
     const h = harness({ initial: preparing }); h.buffer(scenario === 'buffered audio' ? 20 : 0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
     const range = scenario === 'audio header' ? 'bytes=0-836' : 'bytes=1729-67208';
@@ -242,9 +240,7 @@ test('repeated stalls start a race through the back-off, a win moves the whole v
   const stallStart = () => { h.video.readyState = 2; h.video.emit('waiting'); h.advance(1100, { move: false }); };
   const stallEnd = () => { h.video.readyState = 4; h.video.emit('playing'); h.advance(3100, { frames: true }); };
   const stall = () => { stallStart(); stallEnd(); };
-  // The current host delivered its last fragment at about 2 Mbps, under the video's 9 Mbps.
   const done = h.request(media(), 'bytes=0-1048575'); h.advance(4000, { frames: true }); done.progress(1048576); done.complete(1048576);
-  // Two manual tests that never finish stretch the automatic back-off to 20 s.
   for (let i = 0; i < 2; i++) { assert.equal(h.api.retry(), true); h.advance(4100, { frames: true }); await h.flush(); if (!i) h.advance(10100, { frames: true }); }
   assert.equal(h.pending.length, 4);
   h.advance(10100, { frames: true }); await h.flush(); assert.equal(h.pending.length, 4, 'nothing automatic while playing well');

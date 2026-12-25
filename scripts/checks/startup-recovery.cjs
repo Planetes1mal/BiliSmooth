@@ -1,5 +1,3 @@
-// Native startup recovery in disposable MV3 profiles. No signed-in browser is used.
-// Uses generated VP8/WebM media and loopback TLS to observe native startup failures.
 'use strict';
 const fs = require('node:fs/promises'), path = require('node:path'), https = require('node:https');
 const crypto = require('node:crypto'), { execFileSync } = require('node:child_process');
@@ -33,7 +31,6 @@ open(sys.argv[2],'wb').write(k.private_bytes(serialization.Encoding.PEM,serializ
   return { cert: await fs.readFile(pem), key: await fs.readFile(key) };
 }
 
-// With `whole`, the Range under test is audio: the whole video is appended first, so only audio can hold playback.
 function html(metadata, init, clusterOffset, synthetic = false, whole = null) {
   const videoPath = '/upgcxcode/startup/101-1-30016.m4s', mediaPath = whole ? '/upgcxcode/startup/101-1-30232.m4s' : videoPath;
   const videoTrack = `{id:80,bandwidth:900000,baseUrl:'https://${A}${videoPath}',backupUrl:[],width:640,height:360,frame_rate:'30'}`;
@@ -51,7 +48,6 @@ function request(attempt=0){
  const record={attempt,at:performance.now(),requestedTarget:BiliSmoothRuntime.getState().targetHost,outcome:'pending'};state.requests.push(record);
  const xhr=new XMLHttpRequest();xhr.open('GET','https://${A}${mediaPath}');xhr.responseType='arraybuffer';xhr.timeout=10000;
  xhr.setRequestHeader('Range','bytes=${clusterOffset}-${(whole ? metadata.audioBytes : metadata.videoBytes) - 1}');
- // Registered before send, just as a player owns its request timeout/retry.
  const handlers={
  timeout:()=>{record.outcome='timeout';record.finishedAt=performance.now();record.retryTarget=BiliSmoothRuntime.getState().targetHost;record.atTimeout={currentTime:video.currentTime,readyState:video.readyState};
   if(attempt<1)request(attempt+1);else state.errors.push('both requests timed out');},

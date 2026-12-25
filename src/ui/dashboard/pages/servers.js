@@ -1,6 +1,3 @@
-// Servers: one radio list (Automatic, Bilibili default, then every server with its measured speed,
-// likely quality, first byte and test age; the user's own servers can be removed), adding a server, "when to replace"
-// for a fixed server, Test speed, Clear speed data, and this video's tests and switches.
 import settings from '../../../core/settings.js';
 import * as format from '../../shared/format.js';
 import { icon } from '../../shared/icons.js';
@@ -43,7 +40,6 @@ export function createServers(section, app) {
     if (key) { input.setAttribute('aria-invalid', 'true'); text(error, app.t(key, { n: settings.customHostsMax })); }
     else input.removeAttribute('aria-invalid');
   }
-  // Adding keeps the current server choice; the new server joins the list and automatic racing.
   function addCustom() {
     const host = settings.patch({ pcdnHost: input.value }).pcdnHost;
     if (!host) { invalid('badHost'); input.focus(); return; }
@@ -54,7 +50,6 @@ export function createServers(section, app) {
   function hostRow(host) {
     const radio = h('input', { type: 'radio', name: 'server', value: host, onchange: () => radio.checked && app.choose(host) });
     const id = 'server-' + ++ids;
-    // A button inside the row's label: it sits above the row's radio and never selects the row.
     const remove = h('button.remove', { type: 'button', hidden: true, onclick: event => { event.preventDefault(); event.stopPropagation(); app.removeHost(host); } });
     remove.innerHTML = icon('close');
     const node = h('label.ropt', { dataset: { choice: host } }, radio, h('span.radio'), h('div', h('b', { id: id + '-name' }), h('small', { id: id + '-host' }, host)),
@@ -69,7 +64,6 @@ export function createServers(section, app) {
     const own = app.own().includes(host), remove = node.querySelector('.remove'), radio = node.querySelector('input');
     remove.hidden = !own;
     if (own) remove.setAttribute('aria-label', t('removeServer', { name: app.name(host) }));
-    // The remove button's name stays out of the radio's name.
     if (own) radio.setAttribute('aria-labelledby', node.dataset.id + '-name ' + node.dataset.id + '-host'); else radio.removeAttribute('aria-labelledby');
     const mb = format.finite(measured?.goodputBps) ? measured.goodputBps / 8e6 : null, rate = format.megabytes(mb);
     const bar = node.querySelector('.bar');
@@ -78,7 +72,6 @@ export function createServers(section, app) {
     const speed = node.querySelector('.speed');
     text(speed, rate ? rate.value + ' ' + rate.unit : measured ? '—' : t('notTested'));
     speed.classList.toggle('muted', !rate);
-    // Warn when the speed likely falls short of the quality being played, or of every quality.
     const fit = qualityFit(measured?.goodputBps, qualities, playbackRate), name = fit?.quality && format.qualityName(fit.quality, app.lang);
     const label = node.querySelector('.fit');
     text(label, !fit ? '—' : !fit.quality ? t('mayStutter') : name ? t('qualityFit', { q: name }) : '—');
@@ -103,13 +96,11 @@ export function createServers(section, app) {
     }
     testButton.disabled = !connected || app.busy('retry') || !!blocker; testButton.title = blocker || '';
 
-    // Measured servers first (fastest on top), then measured without a trusted speed, then untested in list order.
     const measured = connected ? serverMeasurements(view.session, view.networkEpoch) : new Map();
     const speedOf = host => format.finite(measured.get(host)?.goodputBps) ? measured.get(host).goodputBps : null;
     const rank = host => speedOf(host) !== null ? 0 : measured.has(host) ? 1 : 2;
     const hosts = app.hosts().map((host, index) => ({ host, index })).sort((a, b) => rank(a.host) - rank(b.host) || (speedOf(b.host) || 0) - (speedOf(a.host) || 0) || a.index - b.index);
     const qualities = connected ? videoQualities(view.session) : [];
-    // Bars share one stepped scale, so the fastest server never overflows and the rest stay comparable.
     const ceiling = ceilingFor(hosts.map(({ host }) => speedOf(host) === null ? null : speedOf(host) / 8e6));
     let cursor = list.firstElementChild;
     for (const { host } of hosts) {
@@ -124,7 +115,6 @@ export function createServers(section, app) {
       const radio = node.querySelector('input');
       if (radio.checked !== on) radio.checked = on;
     }
-    // Changing servers cannot help a blocked video; the floating control says the same.
     const blocked = connected && !!view.availability;
     radios.inert = form.inert = blocked;
     if (errorKey) text(error, t(errorKey, { n: settings.customHostsMax }));

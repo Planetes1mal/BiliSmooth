@@ -1,4 +1,3 @@
-// The dashboard speed chart: timestamped samples become one slot per second; unknown never becomes zero.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { series, paths, monotone, ceilingFor, CEILING, SPAN } from '../../src/ui/dashboard/chart.js';

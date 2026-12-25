@@ -1,9 +1,6 @@
-// Reads and writes the stored settings record and upgrades records from earlier releases.
 import settings from './settings.js';
 
 export const key = 'bilismooth.config.v4';
-// Teal was the default accent before schema 5, so every record from then holds it whether chosen or not. Blue
-// replaces it once, on the first read; the rewritten record carries schema 5, so a later choice of teal stays.
 function upgrade(stored, config) {
   if (!(stored.schemaVersion >= settings.defaults.schemaVersion) && config.accent === 'teal') config.accent = 'blue';
   return config;

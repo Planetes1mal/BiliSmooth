@@ -16,7 +16,6 @@ async function listFiles(folder, prefix = '') {
   return result.sort();
 }
 
-// Standard ZIP deflate + CRC32, with paths relative to the extension root.
 function zipFiles(input) {
   const local = [], central = []; let offset = 0;
   for (const { name, bytes } of input) {
@@ -32,7 +31,6 @@ function zipFiles(input) {
   return Buffer.concat([...local, directoryBytes, end]);
 }
 
-// Packages dist/extension into local/build/BiliSmooth-<version>.zip with checksum and file list.
 export async function packageExtension(root) {
   const directory = path.join(root, 'dist/extension'), out = path.join(root, 'local/build');
   const manifest = JSON.parse(await readFile(path.join(directory, 'manifest.json'), 'utf8'));

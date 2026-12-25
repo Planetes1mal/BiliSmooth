@@ -1,4 +1,3 @@
-// Product behavior contracts: expected outcomes are explicit; no archived runtime is executed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import load from '../support/kernel-harness.js';

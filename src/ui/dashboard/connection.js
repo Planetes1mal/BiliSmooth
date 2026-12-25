@@ -1,6 +1,3 @@
-// The dashboard's link to one Bilibili tab: tab discovery, polling every 1.2 s, whitelisted commands
-// through the content script, and the background's settings authority when no tab answers.
-// Status: 'connecting' | 'no-tab' | 'connected' | 'no-response' | 'stale'.
 import settings from '../../core/settings.js';
 import { choicePatch } from '../shared/playback.js';
 
@@ -56,7 +53,6 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
     if (!tabId) throw Error('no-video');
     const reply = await api.tabs.sendMessage(tabId, { channel: 'bilismooth', action, patch }, { frameId: 0 }).catch(error => unreachable(tabId, error));
     if (!reply?.ok) throw Error(reply?.error || 'no-response');
-    // A tab that still runs an older build answers with its own version; it needs a reload.
     if (action !== 'diagnostics' && reply.result?.version !== manifestVersion) throw Error('stale-script');
     answered.add(tabId);
     return reply.result;
@@ -88,7 +84,6 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
     await refresh(true);
   }
 
-  // Settings edits and route choices work without a tab: they go straight to the background authority.
   async function patchGlobal(patch) {
     const reply = await api.runtime.sendMessage({ channel: 'bilismooth-settings', action: 'patch', patch });
     if (!reply?.ok) throw Error(reply?.error || 'settings-save-failed');
@@ -98,7 +93,6 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
   async function command(action, patch) {
     const token = generation, sequence = ++issued;
     try {
-      // Only a reply from the video tab is its state; the background's reply to a patch carries only the config.
       let result, fromTab = false;
       if ((action === 'config' || action === 'applyRoute') && !connected()) {
         result = await patchGlobal(action === 'applyRoute' ? choicePatch(patch?.host) : patch);
@@ -114,7 +108,6 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
       throw error;
     } finally { schedule(); }
   }
-  // After a reload request the tab stops answering for a while; that is "connecting", not "not responding".
   function expectReload() { reloadingUntil = Date.now() + RELOAD_GRACE_MS; setStatus('connecting'); onChange(); schedule(); }
 
   async function focusVideo() {
@@ -134,7 +127,6 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
     state.motion = value !== false; onChange();
   }
 
-  // The background finds this page and hands it a tab (src/extension/background.js, openControl).
   api.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== api.runtime.id || message?.channel !== 'bilismooth-control') return;
     if (message.action === 'locate') {
