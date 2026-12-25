@@ -26,7 +26,7 @@ function readAddress(input) {
     const media = /\.(m4s|mp4|flv|m3u8)$/i.test(url.pathname)
       || ['upgcxcode', 'v1/resource', 'live-bvc'].some(prefix => url.pathname.startsWith('/' + prefix + '/'));
     const authorityEnd = url.href.indexOf('/', url.href.indexOf('://') + 3);
-    return { canonical: url.href, host, authority: url.host, tags, media,
+    return { canonical: url.href, host, tags, media,
       live: url.pathname.startsWith('/live-bvc/'), resourceFormat: url.pathname.startsWith('/v1/resource/'),
       unusualPort: !!url.port && !['80', '443'].includes(url.port),
       userInfo: url.username ? url.username + (url.password ? ':' + url.password : '') + '@' : '',
@@ -37,53 +37,38 @@ function originFor(authority) {
   if (typeof authority !== 'string' || /[/?#@\s]/.test(authority)) throw Error('Invalid delivery authority');
   return new URL('https://' + authority + '/').origin;
 }
-const renderers = {
-  direct: (address, authority) => {
-    const origin = originFor(authority);
-    return origin.slice(0, 8) + address.userInfo + origin.slice(8) + address.resource;
-  },
-  relay: (address, authority) => originFor(authority) + '/?' + new URLSearchParams([['url', address.canonical]]).toString()
-};
+function direct(address, authority) {
+  const origin = originFor(authority);
+  return origin.slice(0, 8) + address.userInfo + origin.slice(8) + address.resource;
+}
 // The same signed resource on another host, spelling preserved.
 export function addressForHost(raw, host) {
   const address = readAddress(raw);
   if (!address) throw Error('Invalid media address');
-  return renderers.direct(address, host);
+  return direct(address, host);
 }
 function describeAddress(address, config) {
   const tags = new Set(address?.tags || []);
   if (config.portHeuristic && address?.unusualPort) tags.add('shared');
   return { host: address?.host || '', media: !!address?.media, live: !!address?.live,
     shared: tags.has('shared'), relaySource: tags.has('relay-source'), international: tags.has('international'),
-    distribution: tags.has('distribution'), scheduler: tags.has('scheduler'), unusualPort: !!address?.unusualPort };
+    distribution: tags.has('distribution'), scheduler: tags.has('scheduler') };
 }
 function createPlanner(config) {
   const enabled = config.enabled && config.mode !== 'off';
-  // Independently admitted intents compete by priority. A policy veto removes
-  // every transforming intent without coupling their matching implementations.
-  const intents = [
-    { id: 'selected-route', rank: 10, format: 'direct', authority: () => config.pcdnHost,
-      accepts: facts => facts.shared || facts.relaySource || config.selection === 'fixed' && (config.rewriteAkamai && facts.international
-        || config.mode === 'force' && (facts.distribution || facts.international)) },
-    { id: 'compatibility-relay', rank: 20, format: 'relay', authority: () => config.proxyHost,
-      accepts: (facts, address) => facts.relaySource && (config.mcdnStrategy === 'proxy-all'
-        || config.mcdnStrategy === 'proxy-v1' && address.resourceFormat) },
-    { id: 'scheduler-source', rank: 30, format: 'direct', authority: (_facts, address) => {
-      if (!address.sourceHint) return null;
-      const hint = readAddress(address.sourceHint.includes('://') ? address.sourceHint : 'https://' + address.sourceHint);
-      return hint?.host || null;
-    }, accepts: facts => facts.scheduler }
-  ];
+  function plan(address, facts) {
+    const hint = address.sourceHint, source = hint && readAddress(hint.includes('://') ? hint : 'https://' + hint)?.host;
+    if (source) return { url: direct(address, source), reason: 'scheduler-source' };
+    if (facts.relaySource && (config.mcdnStrategy === 'proxy-all' || config.mcdnStrategy === 'proxy-v1' && address.resourceFormat))
+      return { url: originFor(config.proxyHost) + '/?' + new URLSearchParams([['url', address.canonical]]), reason: 'compatibility-relay' };
+    if (facts.shared || config.selection === 'fixed' && (config.rewriteAkamai && facts.international
+      || config.mode === 'force' && (facts.distribution || facts.international))) return { url: direct(address, config.pcdnHost), reason: 'selected-route' };
+    return null;
+  }
   return raw => {
     const original = String(raw ?? ''), address = readAddress(raw), facts = describeAddress(address, config);
-    const admissible = enabled && facts.media && !facts.live && facts.host !== config.proxyHost;
-    const proposals = admissible ? intents.filter(intent => intent.accepts(facts, address))
-      .map(intent => ({ ...intent, host: intent.authority(facts, address) })).filter(intent => intent.host) : [];
-    const chosen = proposals.reduce((best, next) => !best || next.rank > best.rank ? next : best, null);
-    if (!chosen) return { changed: false, original, url: original,
-      reason: !enabled || !facts.media || facts.host === config.proxyHost ? 'ignored' : facts.live ? 'live-skip' : 'ok' };
-    const url = renderers[chosen.format](address, chosen.host);
-    return { changed: url !== original, original, url, reason: chosen.id, targetHost: chosen.host };
+    const planned = enabled && facts.media && !facts.live && facts.host !== config.proxyHost ? plan(address, facts) : null;
+    return planned ? { changed: planned.url !== original, original, ...planned } : { changed: false, original, url: original };
   };
 }
 function graphCopy(input) {
