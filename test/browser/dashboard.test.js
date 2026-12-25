@@ -228,7 +228,9 @@ test('custom hosts, blocked videos and the entry preview read as in the floating
   const blocked = await open(t, { hash: 'routes', overrides: { availability: { reason: 'region' } } });
   assert.equal(await blocked.locator('.radios').evaluate(node => node.inert), true);
   const off = await open(t, { hash: 'settings', settings: { enabled: false } });
-  assert.equal(await off.locator('.etile .dot').first().getAttribute('class'), 'dot idle');
+  assert.equal(await off.locator('.etile .entry').first().getAttribute('data-tone'), 'idle');
+  const waiting = await open(t, { hash: 'settings', overrides: { media: { present: false, playback: 'idle' } } });
+  assert.deepEqual(await waiting.locator('.etile .entry').allTextContents(), ['', '—秒', '—MB/s', '—MB/s—秒']);
 });
 
 test('a reload whose save fails says the video was not reloaded', async t => {

@@ -122,18 +122,11 @@ function boot(scope) {
     return wave;
   }
   function entryMarkup(type, state, tone) {
-    const dot = `<i class="dot"></i>`, speed = format.speed(view), seconds = format.buffer(view);
-    const blocked = state === 'blocked', unknownMetrics = blocked || !view.media?.present;
+    const dot = `<i class="dot"></i>`;
     if (type === 'icon') return { round: true, html: mark + (state === 'paused' ? '' : dot) };
-    if (blocked) return { html: dot + `<span class="word">${t(statusKeys(view, state).title)}</span>` };
+    if (state === 'blocked') return { html: dot + `<span class="word">${t(statusKeys(view, state).title)}</span>` };
     if (state === 'ended') return { html: icon('stop') + `<span class="word">${t('ended')}</span>` };
-    const lead = state === 'paused' ? icon('pause') : dot;
-    const speedText = unknownMetrics || !speed ? format.DASH : speed.unit === 'MB/s' ? speed.mb.toFixed(1) : speed.value;
-    const speedPart = `${speedText}<small>${speed?.unit || 'MB/s'}</small>`;
-    const bufferPart = `${unknownMetrics || seconds === null ? format.DASH : Math.round(seconds)}<small>${t('seconds')}</small>`;
-    if (type === 'speed') return { html: lead + speedPart };
-    if (type === 'combined') return { html: lead + speedPart + '<span class="gap"></span>' + bufferPart };
-    return { html: lead + bufferPart };
+    return { html: (state === 'paused' ? icon('pause') : dot) + format.entryNumbers(type, view, t) };
   }
   function renderState(node, keys, state) {
     node.dataset.tone = keys.tone;

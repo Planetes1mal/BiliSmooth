@@ -23,6 +23,12 @@ export function buffer(view) {
   const seconds = finite(view?.bufferWallSeconds) ? view.bufferWallSeconds : finite(view?.buffer) ? view.buffer / rate : null;
   return seconds === null || seconds < 0 ? null : seconds;
 }
+export function entryNumbers(type, view, t) {
+  const rate = speed(view), ahead = buffer(view), known = view?.media?.present;
+  const speedPart = `${known && rate ? rate.unit === 'MB/s' ? rate.mb.toFixed(1) : rate.value : DASH}<small>${rate?.unit || 'MB/s'}</small>`;
+  const bufferPart = `${known && ahead !== null ? Math.round(ahead) : DASH}<small>${t('seconds')}</small>`;
+  return type === 'speed' ? speedPart : type === 'buffer' ? bufferPart : speedPart + '<span class="gap"></span>' + bufferPart;
+}
 export const seconds = value => finite(value) && value >= 0 ? value.toFixed(1) : DASH;
 
 // Elapsed wall time as a short age, or null when unknown.

@@ -51,8 +51,6 @@ input.switch:checked::before { transform: translateX(16px); }
 .input::placeholder { color: var(--muted); }
 .input.bad { border-color: var(--error); }
 .field-error { padding: 0 14px; font-size: 13px; color: var(--error); }
-.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ok-dot); flex: none; }
-.dot.warn { background: var(--warn-dot); } .dot.err { background: var(--error-dot); } .dot.idle { background: var(--track); }
 
 /* Cards and rows */
 .card { background: var(--surface); border-radius: var(--r); padding: 20px 24px; }
@@ -225,12 +223,6 @@ svg.chart .end { fill: var(--accent-strong); stroke: var(--surface); stroke-widt
 :root[data-theme=dark] .etile.on { background: var(--accent); }
 .etile .okmark { position: absolute; top: 8px; right: 8px; width: 16px; height: 16px; color: var(--accent-strong); visibility: hidden; }
 .etile.on .okmark { visibility: visible; }
-.fc-entry { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 12px; border-radius: 20px; background: var(--surface); color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fc-entry small { font-size: 13px; font-weight: 500; opacity: .8; }
-.fc-entry .gap { width: 10px; }
-.fc-entry.round { position: relative; width: 40px; padding: 0; justify-content: center; }
-.fc-entry .mk { width: 16px; height: 16px; color: var(--accent-strong); }
-.fc-entry.round .dot { position: absolute; right: 1px; top: 1px; width: 11px; height: 11px; box-shadow: 0 0 0 2px var(--surface); }
 .swatches { display: flex; align-items: center; gap: 10px; }
 .sw { position: relative; width: 28px; height: 28px; border-radius: 50%; background: var(--c); cursor: pointer; }
 .sw:has(input:checked)::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ink); }
