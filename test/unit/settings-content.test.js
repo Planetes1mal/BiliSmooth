@@ -61,17 +61,13 @@ function extension(initial = {}) {
     setViewVersion(value) { viewVersion = value; },
     failWrite(value) { failWrite = value; }, failRead(value) { failRead = value; }, failOpen(value) { failOpen = value; } };
 }
-test('one-time migration preserves old preferences and rollback records without trusting obsolete experiments', async () => {
-  // Import uses the record shape; the historical storage key is irrelevant.
-  const legacy = { enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[5], theme: 'light', preemptive: true, schemaVersion: 3 };
-  const h = extension({ 'prior.preferences': legacy, bilismoothTheme: 'dark' });
-  const { result } = await h.command('read');
-  assert.equal(result.enabled, false); assert.equal(result.selection, 'fixed'); assert.equal(result.pcdnHost, legacy.pcdnHost);
-  assert.equal(result.theme, 'dark'); assert.equal(result.preemptive, undefined);
-  assert.deepEqual(h.store['prior.preferences'], legacy); assert.deepEqual(h.store['bilismooth.config.import.v4'].config, legacy);
-  await h.command('patch', { theme: 'light' }); await h.command('read');
-  assert.equal(h.store[migration.key].theme, 'light'); assert.equal(h.store.bilismoothTheme, 'dark');
-  assert.deepEqual(h.store['prior.preferences'], legacy);
+test('a first read writes the defaults and leaves every other stored value alone', async () => {
+  const other = { enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[5] };
+  const h = extension({ 'another.record': other, bilismoothMotion: false });
+  assert.deepEqual((await h.command('read')).result, settings.normalize());
+  assert.deepEqual(h.store, { 'another.record': other, bilismoothMotion: false, [migration.key]: settings.normalize() });
+  await h.command('read');
+  assert.equal(h.writes.length, 1, 'later reads write nothing');
 });
 
 test('earlier accent and entry choices map to their new equivalent or reset; playback settings are untouched', () => {
@@ -101,9 +97,9 @@ test('teal saved before schema 5 becomes blue once; teal chosen afterwards stays
 });
 
 test('saved Akamai fixed routes migrate to automatic selection and cannot be selected again', async () => {
-  for (const [key, host] of [[migration.key, 'upos-hz-mirrorakam.akamaized.net'], ['prior.preferences', 'upos-sz-mirrorakam.akamaized.net']]) {
+  for (const host of ['upos-hz-mirrorakam.akamaized.net', 'upos-sz-mirrorakam.akamaized.net']) {
     const saved = { enabled: true, selection: 'fixed', pcdnHost: host, lang: 'en' };
-    const h = extension({ [key]: saved }), { result } = await h.command('read');
+    const h = extension({ [migration.key]: saved }), { result } = await h.command('read');
     assert.equal(result.selection, 'auto'); assert.equal(result.pcdnHost, settings.defaults.pcdnHost);
     assert.equal(result.lang, 'en'); assert.equal(h.store[migration.key].selection, 'auto');
     assert.equal(settings.normalize(saved).selection, 'auto');
