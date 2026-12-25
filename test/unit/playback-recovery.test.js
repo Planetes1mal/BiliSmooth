@@ -245,6 +245,25 @@ test('repeated stalls start a race through the back-off, a win moves the whole v
 
 const historyRows = h => { const entry = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.')); return entry ? JSON.parse(entry[1]).rows : []; };
 
+test('a sample past the end of the file is not a host failure unless another server or a requested Range shows that the file goes on', async () => {
+  const body = (bytes, open) => { let sent = false; return { status: 206, body: { getReader: () => ({ read: async () => sent ? open ? new Promise(() => {}) : { done: true }
+    : (sent = true, { done: false, value: new Uint8Array(bytes) }) }) } }; };
+  const answers = { 416: () => ({ status: 416 }), 403: () => ({ status: 403 }), short: () => body(1000), longer: () => body(2000), whole: () => body(786432),
+    oversized: () => body(1048576), hanging: () => body(300000, true) };
+  for (const [first, second, completed, failed] of [
+    ['416', '416', true, []], ['short', 'short', true, []], ['416', '416', false, [0, 1]], ['short', 'short', false, [0, 1]],
+    ['416', 'whole', true, [0]], ['short', 'whole', true, [0]], ['416', 'short', true, [0]], ['short', 'longer', true, [0]],
+    ['416', 'hanging', true, [0, 1]], ['416', '403', true, [1]], ['oversized', 'oversized', true, [0, 1]]
+  ]) {
+    const h = harness(), name = `${first}, ${second}, completed ${completed}`; h.buffer(120); h.advance(3000, { frames: true });
+    const xhr = h.request(); h.advance(200, { frames: true }); if (completed) { xhr.progress(1048576); xhr.complete(1048576); }
+    assert.equal(h.api.retry(), true); h.pending[0].resolve(answers[first]()); h.pending[1].resolve(answers[second]()); await h.flush();
+    h.advance(4100, { frames: true }); await h.flush(); assert.equal(h.kernel.getState().session.racing, false, name);
+    const hosts = h.pending.map(item => new URL(item.url).hostname);
+    assert.deepEqual(historyRows(h).filter(row => row.failedAt > 0).map(row => hosts.indexOf(row.host)).sort(), failed, name); h.close();
+  }
+});
+
 test('an exception in the player timeout callback is reported like the browser does and the race still ends', async () => {
   const h = harness({ initial: preparing }), reported = [], failure = Error('player bug'); let ended = 0;
   h.scope.reportError = error => reported.push(error);

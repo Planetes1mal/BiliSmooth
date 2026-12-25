@@ -49,6 +49,8 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
       row.nextTestAt = wallNow() + C.RACE_COOLDOWN_MS; row.nextAutomaticAt = wallNow() + row.automaticDelayMs;
     }
     const key = ledger.fragmentKey(request.originalUrl, request.range);
+    const sampledNext = !!request.completedAt, pastEnd = (sample, received) => sampledNext && (sample.status === 416 || sample.error === 'incomplete-range')
+      && sample.bytes === received && received <= end - start;
     const round = { cid: session.cid, key, completedHost: null, controller: new root.AbortController() }; measuredRace = round;
     log('race', { reason: 'started', id: request.id, host: currentHost });
     race({ scope: root, now, fetch: nativeFetch, signal: round.controller.signal, range: { start, end }, targets,
@@ -79,7 +81,8 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
       }
     }).then(result => {
       if (measuredRace !== round) return;
-      measuredRace = null; history.recordRace(audio ? result.samples.filter(sample => !sample.ok) : result.samples); saveHistory(); record.samples = result.samples; record.runnerUp = result.runnerUp?.host || null; row.runnerUp = record.runnerUp;
+      const received = Math.max(...result.samples.map(sample => sample.bytes));
+      measuredRace = null; history.recordRace(result.samples.filter(sample => audio ? !sample.ok : !pastEnd(sample, received))); saveHistory(); record.samples = result.samples; record.runnerUp = result.runnerUp?.host || null; row.runnerUp = record.runnerUp;
       if (!record.winner) { record.verdict = 'no-completion'; decided(); }
       log('race', { reason: 'finished', id: request.id, host: record.winner || currentHost, bytes: result.totalBytes });
     }).catch(() => { if (measuredRace === round) stop(); });
