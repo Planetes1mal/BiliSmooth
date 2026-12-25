@@ -6,7 +6,7 @@ const LEGACY_PREFIXES = ['bilismooth.routing.rank.', 'biliSmooth.playback-feedba
 export const HISTORY_PREFIX = 'bilismooth.delivery-history.v1.';
 
 export function createHistoryStore({ root, json, wallNow }) {
-  const parse = text => Reflect.apply(json.parse, json, [text]), stringify = value => Reflect.apply(json.stringify, json, [value]);
+  const nativeParse = json.parse, parse = text => Reflect.apply(nativeParse, json, [text]), stringify = value => Reflect.apply(json.stringify, json, [value]);
   function regionKey() {
     try { return (root.Intl || Intl).DateTimeFormat().resolvedOptions().timeZone + '|' + (root.navigator?.language || ''); } catch { return 'unknown'; }
   }
@@ -19,8 +19,24 @@ export function createHistoryStore({ root, json, wallNow }) {
     } catch {}
   }
   removeLegacy();
-  let saved; try { saved = parse(root.localStorage?.getItem(key()) || 'null'); } catch {}
-  const history = createHistory({ now: wallNow, random: root.Math?.random, initial: saved });
-  function save() { try { root.localStorage?.setItem(key(), stringify(history.snapshot())); } catch {} }
+  const rows = createHistory({ now: wallNow, random: root.Math?.random });
+  let region, stored;
+  function read() {
+    const current = key();
+    if (current !== region) { region = current; stored = undefined; rows.clear(); }
+    try {
+      const text = root.localStorage.getItem(region);
+      if (text !== stored) { stored = text; rows.load(parse(text || 'null')); }
+    } catch {}
+  }
+  function save() {
+    try {
+      const text = stringify(rows.snapshot()); root.localStorage.setItem(region, text);
+      if (root.localStorage.getItem(region) === text) stored = text;
+    } catch {}
+  }
+  const fresh = method => (...args) => { read(); return rows[method](...args); };
+  const history = { recordRace: fresh('recordRace'), recordFailure: fresh('recordFailure'),
+    challengers: fresh('challengers'), startHost: fresh('startHost'), clear: fresh('clear') };
   return { history, save, key };
 }
