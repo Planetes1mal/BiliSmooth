@@ -55,3 +55,14 @@ test('a slow download keeps a digit, 1000 KB/s reads in MB/s, offline has its ow
   assert.equal(describe({ type: 'offline', at: now }, t, 'zh').title, '网络已断开');
   assert.equal(testResult({ delivery: { status: 'current-fastest' } }, t, () => '').text, '测速完成，—最快');
 });
+
+test('log rows give small sizes in KB, skip requests the extension ended itself and name each network reset once', async () => {
+  const { rows } = await import('../../src/ui/dashboard/events.js');
+  const { size } = await import('../../src/ui/shared/format.js');
+  const { translator } = await import('../../src/ui/shared/strings.js');
+  assert.deepEqual([0, 40, 837, 48000, 999499, 999500, 2500000].map(size), ['0.0 MB', '0.1 KB', '0.8 KB', '48 KB', '999 KB', '1.0 MB', '2.5 MB']);
+  const t = translator('en'), list = events => rows(events.map((row, seq) => ({ at: now + seq, seq, ...row })), { t, lang: 'en' });
+  assert.match(list([{ type: 'transfer', outcome: 'complete', status: 206, bytes: 837, host: 'upos-sz-mirrorhwov.bilivideo.com' }])[0].detail, /0\.8 KB/);
+  assert.deepEqual(list([{ type: 'transfer', outcome: 'synthetic-timeout', status: 206, bytes: 40000 }, { type: 'synthetic-timeout', phase: 'sent' }]).map(row => row.title), [t('eventRetry')]);
+  assert.deepEqual(list([{ type: 'network-reset', reason: 'online' }, { type: 'network-reset', reason: 'manual' }]).map(row => row.title), [t('cleared'), t('eventAssessment')]);
+});

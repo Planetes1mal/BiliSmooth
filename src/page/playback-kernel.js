@@ -70,7 +70,7 @@ export function createKernel(options = {}) {
   }
   function resetNetwork() {
     ledger.resetNetwork(); race.stop(); history.clear(); store.save();
-    log('network-reset'); return views.getState();
+    return views.getState();
   }
   function setConfig(next) {
     const before = config; config = settings.normalize({ ...config, ...next }); policy = createPolicy(config);

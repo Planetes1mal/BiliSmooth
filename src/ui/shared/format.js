@@ -18,6 +18,10 @@ export function megabytes(mb) {
   if (mb === 0 || kb >= 999.5) return { value: mb.toFixed(2), unit: 'MB/s', mb };
   return { value: kb < 0.05 ? '<0.1' : kb < 10 ? kb.toFixed(1) : kb.toFixed(0), unit: 'KB/s', mb };
 }
+export function size(bytes) {
+  const kb = bytes / 1000;
+  return bytes === 0 || kb >= 999.5 ? (bytes / 1e6).toFixed(1) + ' MB' : (kb < 10 ? Math.max(0.1, kb).toFixed(1) : kb.toFixed(0)) + ' KB';
+}
 // Playable wall-clock seconds at the current playback rate.
 export function buffer(view) {
   const rate = finite(view?.rate) && view.rate > 0 ? view.rate : 1;

@@ -2,8 +2,8 @@
 // cannot evict, and periodic state observations. Rows are a whitelist of fields; signed
 // addresses never enter.
 const RECENT_LIMIT = 200, CRITICAL_LIMIT = 800, OBSERVATION_LIMIT = 600;
-const stringKeys = ['host', 'requestedHost', 'responseHost', 'fromHost', 'toHost', 'reason', 'source', 'transport', 'kind', 'outcome', 'action', 'phase'];
-const numberKeys = ['bytes', 'elapsedMs', 'durationMs', 'status', 'ageMs', 'buffer', 'mbps', 'readyState', 'playhead', 'rate', 'deadlineAt', 'dueInMs', 'delayMs', 'observedStallMs', 'firstByteMs', 'completedAt'];
+const stringKeys = ['host', 'requestedHost', 'responseHost', 'fromHost', 'toHost', 'reason', 'source', 'transport', 'kind', 'outcome', 'action', 'phase', 'api'];
+const numberKeys = ['bytes', 'elapsedMs', 'durationMs', 'status', 'ageMs', 'buffer', 'mbps', 'readyState', 'playhead', 'rate', 'deadlineAt', 'dueInMs', 'delayMs', 'observedStallMs', 'firstByteMs', 'completedAt', 'afterMs'];
 const booleanKeys = ['paused', 'seeking', 'ended', 'hidden'];
 const routine = type => ['request', 'route', 'transfer', 'progress'].includes(type);
 

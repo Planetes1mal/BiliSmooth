@@ -405,6 +405,14 @@ test('failed transfers preserve request correlation and target without inventing
   assert.equal(row.host, undefined); assert.equal(row.responseHost, undefined); assert.equal(h.api.getState().actualHost, null);
 });
 
+test('the log keeps which connection was blocked and how long after a switch the stall came', () => {
+  const h = harness();
+  h.emit({ type: 'p2p-blocked', api: 'RTCPeerConnection' }); h.emit({ type: 'switch-stalled', host: A, afterMs: 3550 });
+  const events = h.api.getDiagnostics().events;
+  assert.equal(events.find(row => row.type === 'p2p-blocked').api, 'RTCPeerConnection');
+  assert.equal(events.find(row => row.type === 'switch-stalled').afterMs, 3550);
+});
+
 test('critical timeline survives segment traffic eviction and exports bounded retention and observations', () => {
   const h = harness(); h.video.readyState = 2; h.video.emit('waiting');
   h.emit({ type: 'race', reason: 'finished', at: 100000, host: A, bytes: 786432, url: raw });

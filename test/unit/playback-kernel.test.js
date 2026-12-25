@@ -91,6 +91,12 @@ test('unchanged native metadata responses retain their body and headers', async 
   h.kernel.destroy();
 });
 
+test('one network reset is one log event with its reason', () => {
+  const h = harness({ session: true });
+  h.api.resetNetwork(); h.scope.emit('online');
+  assert.deepEqual(h.api.getDiagnostics().events.filter(row => row.type === 'network-reset').map(row => row.reason), ['manual', 'online']);
+});
+
 test('XHR prepares JSON before existing consumer listeners and preserves JSON reader rules', () => {
   for (const responseType of ['', 'json']) {
     const h = harness(); const xhr = new h.scope.XMLHttpRequest(); let value;
