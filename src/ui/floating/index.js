@@ -61,7 +61,6 @@ function boot(scope) {
     const xSide = chooseSides || !anchor ? (rect.x + rect.width / 2 < bounds.left + bounds.width / 2 ? 'left' : 'right') : anchor.xSide;
     const ySide = chooseSides || !anchor ? (rect.y + rect.height / 2 < bounds.top + bounds.height / 2 ? 'top' : 'bottom') : anchor.ySide;
     anchor = { xSide, ySide, x: rect.x + (xSide === 'right' ? rect.width : 0), y: rect.y + (ySide === 'bottom' ? rect.height : 0) };
-    host.dataset.anchor = xSide + '-' + ySide;
   }
 
   // ——— Markup ———
@@ -83,7 +82,7 @@ function boot(scope) {
         <header id="grip" class="grip">${brand}<b>BiliSmooth</b>
           <button id="more" class="ibtn" type="button" aria-haspopup="menu" aria-expanded="false">${icon('dots')}</button>
           <button id="collapse" class="ibtn" type="button">${icon('down')}</button></header>
-        <div id="server-menu" class="menu servers" role="menu" hidden></div>
+        <div id="server-menu" class="menu" role="menu" hidden></div>
         <div id="more-menu" class="menu more" role="menu" hidden>
           <div class="group" data-t="moveTo"></div>
           <div class="corners">${CORNERS.map(name => `<button class="opt" type="button" role="menuitem" data-corner="${name}" data-t="${name}"></button>`).join('')}</div>
@@ -96,7 +95,7 @@ function boot(scope) {
             <div class="metric"><p data-t="buffered"></p><div class="val"><strong id="buffer"></strong><span data-t="seconds"></span></div></div></div>
           <div class="field"><span id="server-label" data-t="server"></span>
             <button id="server" class="select" type="button" aria-haspopup="menu" aria-expanded="false" aria-labelledby="server-label server-value"><span id="server-value"></span>${icon('down')}</button></div>
-          <div class="serving" id="serving"><span data-t="serving"></span><strong id="serving-name"></strong></div>
+          <div class="serving"><span data-t="serving"></span><strong id="serving-name"></strong></div>
           <p class="host-line" id="serving-host"></p>
           <div class="notice warn" id="reload-notice" hidden><p data-t="applyReloadDetail"></p><button class="btn primary" type="button" data-action="reload" data-t="reload"></button></div>
           <div class="notice error" id="save-notice" hidden><p data-t="saveFailedDetail"></p><button class="btn primary" type="button" data-action="save-retry" data-t="retry"></button></div>
@@ -106,7 +105,6 @@ function boot(scope) {
         </div>
       </section>`;
     snapHint = document.createElement('div');
-    snapHint.dataset.bilismoothSnapHint = '';
     snapHint.setAttribute('aria-hidden', 'true');
     snapHint.inert = true;
     snapHint.style.cssText = 'all:initial;display:none;position:fixed;pointer-events:none;box-sizing:border-box;z-index:2147482999;border:1.5px dashed currentColor;border-radius:8px;background:color-mix(in srgb,currentColor 8%,transparent);opacity:.6;';
@@ -147,8 +145,7 @@ function boot(scope) {
     return choice === 'auto' ? t('automatic') : choice === 'default' ? t('biliDefault') : format.serverName(choice, view.config?.lang) || format.DASH;
   }
   function hosts() {
-    const config = view.config || {};
-    return [...new Set([...(settings.fixedHosts || []), ...(view.allowedHosts || []), config.pcdnHost].filter(value => settings.isCdnHost(value)))];
+    return [...new Set([...view.allowedHosts, view.config.pcdnHost])];
   }
   function renderMenu(choice) {
     const lang = view.config?.lang;
@@ -161,20 +158,19 @@ function boot(scope) {
     if (!mounted || suspended || document.hidden || (host.hidden && host.dataset.hiddenReason)) { syncMotion(); return; }
     if (routeKey() !== route) { syncLifecycle(); return; }
     view = runtime.getViewState();
-    view.config ||= runtime.getConfig();
     const config = view.config;
     t = translator(config.lang);
     if (generation !== null && view.mediaGeneration != null && generation !== view.mediaGeneration) { generation = view.mediaGeneration; setPhase('edge', { animate: false }); clearTestFeedback(); }
     else if (view.mediaGeneration != null) generation = view.mediaGeneration;
     host.dataset.theme = config.theme === 'dark' || (config.theme !== 'light' && darkQuery.matches) ? 'dark' : 'light';
-    host.dataset.accent = settings.accents?.includes(config.accent) ? config.accent : 'blue';
+    host.dataset.accent = config.accent;
     host.lang = config.lang === 'en' ? 'en' : 'zh-CN';
     const state = projectPlayback(view, true), keys = statusKeys(view, state), blocked = state === 'blocked';
     host.dataset.state = state;
     for (const node of shadow.querySelectorAll('[data-t]')) setText(node, t(node.dataset.t));
 
     // Entry
-    const entry = entryMarkup(settings.floatingEntryTypes?.includes(config.floatingEntryType) ? config.floatingEntryType : 'icon', state, keys.tone);
+    const entry = entryMarkup(config.floatingEntryType, state, keys.tone);
     $('entry').classList.toggle('round', !!entry.round);
     $('entry').dataset.tone = keys.tone;
     setHtml($('entry'), entry.html);
@@ -276,20 +272,15 @@ function boot(scope) {
     hideSnapHint();
     if (drag) finishDrag(null, true);
     host.hidden = true;
-    host.inert = true;
-    host.dataset.visible = 'false';
     host.dataset.hiddenReason = reason;
     syncMotion();
   }
   function showAt(at) {
     const bounds = viewport(scope);
     if (lastPlacement && (lastPlacement.x !== at.x || lastPlacement.y !== at.y) && menu === 'server') closeMenu();
-    host.dataset.edge = at.x + at.width / 2 >= bounds.left + bounds.width / 2 ? 'right' : 'left';
     host.style.left = (at.x - bounds.originX) / bounds.scaleX + 'px';
     host.style.top = (at.y - bounds.originY) / bounds.scaleY + 'px';
     host.hidden = false;
-    host.inert = false;
-    host.dataset.visible = 'true';
     host.dataset.hiddenReason = '';
     lastPlacement = at;
     syncMotion();
@@ -298,7 +289,6 @@ function boot(scope) {
   // ——— Snapping ———
   function hideSnapHint() {
     if (snapHint) snapHint.style.display = 'none';
-    if (host) host.dataset.snapReady = 'false';
   }
   function showSnapHint(rect) {
     const bounds = viewport(scope), next = snapCandidate(rect, bounds);
@@ -306,7 +296,6 @@ function boot(scope) {
     Object.assign(snapHint.style, { left: (next.x - bounds.originX) / bounds.scaleX + 'px', top: (next.y - bounds.originY) / bounds.scaleY + 'px',
       width: next.width / bounds.scaleX + 'px', height: next.height / bounds.scaleY + 'px', borderRadius: phase === 'edge' ? '20px' : '8px',
       color: scope.getComputedStyle(host).getPropertyValue('--accent-strong').trim(), display: 'block' });
-    host.dataset.snapReady = 'true';
   }
   function settlePosition() {
     const rect = host.getBoundingClientRect(), bounds = viewport(scope), next = snapCandidate(rect, bounds);
@@ -413,7 +402,6 @@ function boot(scope) {
     $('entry').hidden = phase !== 'edge';
     $('preview').hidden = phase !== 'preview';
     $('panel').hidden = phase !== 'panel';
-    $('panel').inert = phase !== 'panel';
     $('entry').setAttribute('aria-expanded', String(phase !== 'edge'));
     $('preview').setAttribute('aria-expanded', String(phase === 'panel'));
     render();
@@ -428,10 +416,6 @@ function boot(scope) {
       geometry.then(() => { if (serial === morphSerial) { morph = null; element.style.transform = ''; element.style.opacity = ''; } });
     }
     if ((focus || hadFocus) && !host.hidden) { suppressFocus = true; focusTarget().focus({ preventScroll: true }); suppressFocus = false; }
-  }
-  function collapse() {
-    previewDismissed = pointerInside || !!shadow?.activeElement;
-    setPhase('edge');
   }
   function scheduleRetraction() {
     clearHover();
@@ -492,7 +476,7 @@ function boot(scope) {
     });
   }
   async function act(name, value) {
-    if (busy) return false;
+    if (busy) return;
     busy = true;
     if (name !== 'test') setFeedback('', '', '');
     render();
@@ -518,12 +502,10 @@ function boot(scope) {
         await runtime.flushSettings();
         scope.location.reload();
       }
-      return true;
     } catch (error) {
       if (name === 'dashboard') setFeedback(t(error?.message === 'background-unreachable' ? 'backgroundUnavailable' : 'openFailed'), 'error');
       else if (name === 'reload') setFeedback(t('reloadFailed'), 'error');
       else if (runtime.getViewState().settingsSave?.status !== 'error') setFeedback(t('actionFailed'), 'error');
-      return false;
     } finally {
       busy = false;
       render();
@@ -532,12 +514,11 @@ function boot(scope) {
 
   // ——— Dragging ———
   function moveTo(point) {
-    if (!host || host.hidden) return false;
+    if (!host || host.hidden) return;
     const rect = host.getBoundingClientRect(), next = within(point, rect.width, rect.height, viewport(scope));
     snapped = { x: null, y: null };
     showAt(next);
     captureAnchor(next);
-    return true;
   }
   function finishDrag(event, cancel = false) {
     if (!drag || (event && event.pointerId !== drag.id)) return;

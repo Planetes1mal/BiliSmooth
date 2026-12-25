@@ -11,7 +11,6 @@ const markers = new WeakMap();
 // A fixed, invisible element covering the layout viewport; its rect and computed size reveal page zoom.
 export function viewportMarker(scope) {
   const document = scope.document;
-  if (!document?.documentElement) return null;
   let marker = markers.get(document);
   if (!marker) {
     marker = document.createElement('div');
@@ -25,16 +24,14 @@ export function viewportMarker(scope) {
   return marker;
 }
 export function viewport(scope) {
-  const marker = viewportMarker(scope), document = scope.document, visual = scope.visualViewport;
-  const fallbackWidth = document?.documentElement?.clientWidth || scope.innerWidth || 0, fallbackHeight = document?.documentElement?.clientHeight || scope.innerHeight || 0;
-  const fixed = marker?.getBoundingClientRect() || { left: 0, top: 0, right: fallbackWidth, bottom: fallbackHeight, width: fallbackWidth, height: fallbackHeight };
-  const computed = marker && scope.getComputedStyle(marker);
+  const marker = viewportMarker(scope), visual = scope.visualViewport;
+  const fixed = marker.getBoundingClientRect(), computed = scope.getComputedStyle(marker);
   const ratio = (client, css) => client > 0 && Number.parseFloat(css) > 0 ? client / Number.parseFloat(css) : 1;
-  const left = Math.max(fixed.left, visual?.offsetLeft || 0), top = Math.max(fixed.top, visual?.offsetTop || 0);
-  const right = Math.max(left, Math.min(fixed.right, (visual?.offsetLeft || 0) + (visual?.width ?? fallbackWidth)));
-  const bottom = Math.max(top, Math.min(fixed.bottom, (visual?.offsetTop || 0) + (visual?.height ?? fallbackHeight)));
+  const left = Math.max(fixed.left, visual.offsetLeft), top = Math.max(fixed.top, visual.offsetTop);
+  const right = Math.max(left, Math.min(fixed.right, visual.offsetLeft + visual.width));
+  const bottom = Math.max(top, Math.min(fixed.bottom, visual.offsetTop + visual.height));
   return { left, top, right, bottom, width: right - left, height: bottom - top, originX: fixed.left, originY: fixed.top,
-    scaleX: ratio(fixed.width, computed?.width), scaleY: ratio(fixed.height, computed?.height) };
+    scaleX: ratio(fixed.width, computed.width), scaleY: ratio(fixed.height, computed.height) };
 }
 
 // Clamp a rectangle into the viewport with the standard inset.
@@ -76,7 +73,7 @@ export function fullscreen(scope) {
 export function createProtection(scope, host, onChange) {
   const document = scope.document;
   let rects = [], observed = new Set();
-  const resizeObserver = typeof scope.ResizeObserver === 'function' ? new scope.ResizeObserver(onChange) : null;
+  const resizeObserver = new scope.ResizeObserver(onChange);
   const playerObserver = new scope.MutationObserver(onChange);
   function visibleRect(node) {
     if (node === host || host.contains(node) || node.closest?.('[hidden]')) return null;
@@ -95,12 +92,10 @@ export function createProtection(scope, host, onChange) {
       const rect = visibleRect(node);
       if (rect) { rects.push(rect); controls.push(node); }
     }
-    if (resizeObserver) {
-      const next = new Set([...regions, ...controls]);
-      for (const node of observed) if (!next.has(node)) resizeObserver.unobserve(node);
-      for (const node of next) if (!observed.has(node)) resizeObserver.observe(node);
-      observed = next;
-    }
+    const next = new Set([...regions, ...controls]);
+    for (const node of observed) if (!next.has(node)) resizeObserver.unobserve(node);
+    for (const node of next) if (!observed.has(node)) resizeObserver.observe(node);
+    observed = next;
     playerObserver.disconnect();
     const targets = new Set();
     for (const node of document.querySelectorAll(playerSelector)) for (let parent = node; parent && parent !== document; parent = parent.parentElement) targets.add(parent);
@@ -116,7 +111,7 @@ export function createProtection(scope, host, onChange) {
   }
   return {
     scan, safe, covered, observes: node => observed.has(node),
-    observeHost(marker) { resizeObserver?.observe(host); if (marker) resizeObserver?.observe(marker); },
-    disconnect() { resizeObserver?.disconnect(); playerObserver.disconnect(); observed.clear(); }
+    observeHost(marker) { resizeObserver.observe(host); resizeObserver.observe(marker); },
+    disconnect() { resizeObserver.disconnect(); playerObserver.disconnect(); observed.clear(); }
   };
 }
