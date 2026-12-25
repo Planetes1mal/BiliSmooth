@@ -2,11 +2,10 @@
 // playinfo responses. Media bodies are never read or cloned.
 import { readUrl, textual, relevant, signalText } from './request-rules.js';
 
-export function installFetchHook({ scope, json, parse, stringify, active, isDisposed, route, begin, transfer, transform }) {
+export function installFetchHook({ scope, json, parse, stringify, active, route, begin, transfer, transform }) {
   const fetch = scope.fetch, RequestType = scope.Request || globalThis.Request;
   const ResponseType = scope.Response || globalThis.Response, HeadersType = scope.Headers || globalThis.Headers;
   const pending = new Map();
-  let timingObserver = null;
   function removeFetch(entry) {
     pending.delete(entry.token.id);
     entry.signal?.removeEventListener('abort', entry.aborted);
@@ -75,12 +74,5 @@ export function installFetchHook({ scope, json, parse, stringify, active, isDisp
     } catch { return response; }
   }
   if (typeof fetch === 'function') scope.fetch = sendFetch;
-  if (scope.PerformanceObserver) try { timingObserver = new scope.PerformanceObserver(list => processTiming(list.getEntries())); timingObserver.observe({ type: 'resource', buffered: false }); } catch { timingObserver?.disconnect(); }
-  return {
-    dispose() {
-      timingObserver?.disconnect();
-      for (const entry of pending.values()) removeFetch(entry);
-      if (scope.fetch === sendFetch) scope.fetch = fetch;
-    }
-  };
+  if (scope.PerformanceObserver) try { new scope.PerformanceObserver(list => processTiming(list.getEntries())).observe({ type: 'resource', buffered: false }); } catch {}
 }

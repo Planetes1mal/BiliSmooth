@@ -49,7 +49,6 @@ export function createSyntheticTimeouts({ scope, now, active, onSynthetic, xhr }
   }
   return {
     trigger, confirmRetry,
-    status: () => ({ enabled: !disabled, pending: pendingSynthetic.size > 0 }),
-    dispose() { for (const checkpoint of pendingSynthetic.values()) scope.clearTimeout(checkpoint.timer); pendingSynthetic.clear(); }
+    status: () => ({ enabled: !disabled, pending: pendingSynthetic.size > 0 })
   };
 }

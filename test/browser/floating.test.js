@@ -96,6 +96,25 @@ test('mounts collapsed on video paths only (also under a language prefix), avoid
   assert.equal(await phase(page), 'edge');
 });
 
+test('a second copy of the playback bundle leaves the first runtime, network hooks and control in place', async () => {
+  const context = await browser.newContext({ viewport: { width: 1680, height: 940 } });
+  await context.route('https://www.bilibili.com/**', route => route.fulfill({ contentType: 'text/html', body: PAGE }));
+  const page = await context.newPage(), errors = [], bundle = { path: path.join(root, 'dist/extension/playback.js') };
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('https://www.bilibili.com/video/BV1u2bg6XECo');
+  await page.addScriptTag(bundle);
+  await page.evaluate(() => {
+    window.installed = () => ({ runtime: BiliSmoothRuntime, floating: BiliSmoothFloating, fetch: window.fetch, parse: JSON.parse, xhr: XMLHttpRequest,
+      open: XMLHttpRequest.prototype.open, send: XMLHttpRequest.prototype.send, pushState: history.pushState });
+    window.first = installed();
+  });
+  await page.addScriptTag(bundle);
+  assert.deepEqual(await page.evaluate(() => Object.entries(installed()).filter(([name, value]) => value !== first[name]).map(([name]) => name)), []);
+  assert.equal(await page.locator('#bilismooth-floating').count(), 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('the Settings switch keeps the control off video pages and mounts it again without a reload', async () => {
   const { page, host } = await fixture({ state: { config: { showFloating: false } } });
   await page.waitForTimeout(200);

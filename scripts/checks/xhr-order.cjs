@@ -25,13 +25,13 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
   const report = { label, generatedAt: new Date().toISOString(), sourceSha256: crypto.createHash('sha256').update(source).digest('hex'), checks: [] };
   try {
     browser = await chromium.launch({ channel: 'chromium', headless: true, args: ['--mute-audio'] }); report.browserVersion = browser.version();
-    const page = await browser.newPage(); await page.goto('http://127.0.0.1:' + server.address().port + '/'); await page.addScriptTag({ content: source });
-    report.phases = await page.evaluate(async () => {
-      const cases = [];
-      for (const scenario of ['error', 'timeout', 'abort', 'http-load', 'http-readystatechange', 'error-property', 'error-reuse', 'success']) {
+    const open = async () => { const page = await browser.newPage(); await page.goto('http://127.0.0.1:' + server.address().port + '/'); await page.addScriptTag({ content: source }); return page; };
+    report.phases = [];
+    for (const scenario of ['error', 'timeout', 'abort', 'http-load', 'http-readystatechange', 'error-property', 'error-reuse', 'success']) {
+      report.phases.push(await (await open()).evaluate(async scenario => {
         const kind = scenario.startsWith('error-') ? 'error' : scenario;
         let target = 'old', serial = 0, retry = null; const events = [], consumerOrder = [], zeroStatusBeforeTerminal = [];
-        const instance = BiliSmoothRequestInterceptor.install({ scope: window, active: () => true,
+        BiliSmoothRequestInterceptor.install({ scope: window, active: () => true,
           route: raw => raw.replace('/old/', '/' + target + '/'), prepare: value => ({ value, changed: false }),
           begin: info => ({ ...info, id: ++serial, startedAt: performance.now() }),
           onTransfer: (type, request, detail) => {
@@ -61,34 +61,27 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
         xhr.send(); if (kind === 'abort') setTimeout(() => xhr.abort(), 10);
         await terminal; const retried = await retry;
         // Native event listeners have microtask checkpoints between callbacks.
-        // Observe the whole loadend dispatch before disposing the adapter.
+        // Observe the whole loadend dispatch before reading the events.
         await new Promise(resolve => setTimeout(resolve, 0));
-        cases.push({ scenario, events, consumerOrder, zeroStatusBeforeTerminal, retry: retried }); instance.destroy();
-      }
-      const Native = XMLHttpRequest, nativeOpen = Native.prototype.open, callbacks = [];
-      const instance = BiliSmoothRequestInterceptor.install({ scope: window, active: () => true, route: value => value,
-        prepare: value => ({ value, changed: false }), begin: value => ({ ...value, id: 1 }), onTransfer: (...value) => callbacks.push(value) });
+        return { scenario, events, consumerOrder, zeroStatusBeforeTerminal, retry: retried };
+      }, scenario));
+    }
+    report.compatibility = await (await open()).evaluate(() => {
+      const Native = XMLHttpRequest;
+      BiliSmoothRequestInterceptor.install({ scope: window, active: () => true, route: value => value,
+        prepare: value => ({ value, changed: false }), begin: value => ({ ...value, id: 1 }), onTransfer: () => {} });
       const Wrapped = XMLHttpRequest;
       class Derived extends Wrapped {}
-      const inherited = new Derived(), preserved = new Wrapped();
+      const inherited = new Derived();
       const compatibility = { prototype: Wrapped.prototype === Native.prototype,
         constants: ['UNSENT', 'OPENED', 'HEADERS_RECEIVED', 'LOADING', 'DONE'].every(name => Wrapped[name] === Native[name]),
         descriptor: JSON.stringify(Object.getOwnPropertyDescriptor(Wrapped, 'DONE')) === JSON.stringify(Object.getOwnPropertyDescriptor(Native, 'DONE')),
         nativeInstance: inherited instanceof Native && inherited instanceof Wrapped && inherited instanceof Derived,
         tag: Object.prototype.toString.call(inherited) === '[object XMLHttpRequest]', callWithoutNew: false };
       try { Wrapped(); } catch (error) { compatibility.callWithoutNew = error.name === 'TypeError'; }
-      let consumerAfterDestroy = 0;
-      preserved.addEventListener('load', () => consumerAfterDestroy++);
-      instance.destroy();
-      compatibility.restore = XMLHttpRequest === Native && Native.prototype.open === nativeOpen;
-      await new Promise(resolve => { preserved.open('GET', location.origin + '/old/http'); preserved.addEventListener('loadend', resolve); preserved.send(); });
-      await new Promise(resolve => setTimeout(resolve, 0));
-      compatibility.destroyedSilent = callbacks.length === 0 && consumerAfterDestroy === 1;
-      return { cases, compatibility };
+      return compatibility;
     });
-    report.compatibility = report.phases.compatibility;
-    report.phases = report.phases.cases;
-    for (const [name, passed] of Object.entries(report.compatibility)) report.checks.push({ name: 'native constructor and destroy: ' + name, passed });
+    for (const [name, passed] of Object.entries(report.compatibility)) report.checks.push({ name: 'native constructor: ' + name, passed });
     for (const row of report.phases) {
       const initial = row.events.filter(event => event.request === 1 || event.who === 'consumer');
       const consumer = initial.findIndex(event => event.who === 'consumer');

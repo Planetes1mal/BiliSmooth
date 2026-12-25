@@ -101,7 +101,7 @@ test('delivery sessions retain native signatures, derive only UPOS mirrors and r
   delivery.request(videos[2].baseUrl); assert.equal(delivery.snapshot().requiredBps, 9000000);
   const h = load(); h.scope.__playinfo__ = h.scope.JSON.parse(before);
   for (const item of videos) h.xhr(item.baseUrl);
-  const session = h.state().session; h.api.destroy();
+  const session = h.state().session;
   assert.equal(session.requiredBps, 9000000);
   assert.ok(session.representations.every(rep => rep.issuedHosts.length === (rep.kind === 'audio' ? 1 : 2)));
   assert.doesNotMatch(JSON.stringify(session), /https?:|private|sign=/);

@@ -13,11 +13,9 @@ import { createTransferAccounting } from './transfer-accounting.js';
 import { createPlayerObserver } from './player-observer.js';
 import { createRuntimeContract } from './ui-contract.js';
 
-const sessions = new WeakMap();
 const knownTransports = new Set(['bluetooth', 'cellular', 'ethernet', 'wifi', 'wimax']);
 
 export function createSession({ scope, version = 'dev', createKernel = defaultCreateKernel } = {}) {
-  if (sessions.has(scope)) return sessions.get(scope);
   const document = scope.document, json = scope.JSON || JSON;
   const nativeParse = json.parse, nativeStringify = json.stringify;
   const clone = value => Reflect.apply(nativeParse, json, [Reflect.apply(nativeStringify, json, [value])]);
@@ -80,7 +78,6 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
   }
   const runtime = createRuntimeContract({ version, document, now, wallNow, settings, sync, observer, meta, speed, transfers, episodes, startup, events, kernel, listeners, clone, notify,
     actions: { resetNetwork, clearData, networkEpoch: () => networkEpoch, sampledAt: () => sampledAt } });
-  sessions.set(scope, runtime);
 
   scope.addEventListener('message', event => {
     if (event.source !== scope || event.origin !== scope.location.origin) return;
