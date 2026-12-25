@@ -43,8 +43,9 @@ export function within(point, width, height, bounds) {
     y: Math.max(bounds.top + INSET, Math.min(point.y, bounds.bottom - height - INSET)), width, height };
 }
 export function corner(name, width, height, bounds) {
-  return { x: name.endsWith('Right') ? bounds.right - width - INSET : bounds.left + INSET,
-    y: name.startsWith('bottom') ? bounds.bottom - height - INSET : bounds.top + INSET, width, height };
+  const xSide = name.endsWith('Right') ? 'right' : 'left', ySide = name.startsWith('bottom') ? 'bottom' : 'top';
+  return { xSide, ySide, width, height, x: xSide === 'right' ? bounds.right - width - INSET : bounds.left + INSET,
+    y: ySide === 'bottom' ? bounds.bottom - height - INSET : bounds.top + INSET };
 }
 // The nearest edges within SNAP_DISTANCE, as a target rectangle, or null.
 export function snapCandidate(rect, bounds) {
