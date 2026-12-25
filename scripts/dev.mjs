@@ -4,11 +4,12 @@
 // zh-CN locale, so Bilibili serves its Chinese site instead of redirecting to /en/ or /zh-Hans/.
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import login from './lib/login.cjs';
-import { isMain, repositoryRoot, option } from './lib/entry.mjs';
+import { isMain, option } from './lib/entry.mjs';
 
-const root = repositoryRoot(import.meta.url);
+const root = fileURLToPath(new URL('..', import.meta.url));
 const extension = path.join(root, 'dist/extension');
 const buildMarker = path.join(extension, 'BUILD.json');
 const DEFAULT_VIDEO = 'https://www.bilibili.com/video/BV14nYT6mE5N/';

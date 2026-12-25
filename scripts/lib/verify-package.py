@@ -1,5 +1,4 @@
 """Read-only release verification. Version comes from package.json; reports never overwrite."""
-import argparse
 import hashlib
 import json
 import posixpath
@@ -61,7 +60,6 @@ def verify(version):
             assert digest(local(name).read_bytes()) == expected, f'Build source became stale: {name}'
         references = [manifest['background']['service_worker'], *manifest['icons'].values()]
         assert manifest['action']['default_icon'] == manifest['icons'], 'Toolbar and product icon references differ'
-        references += list(manifest['action']['default_icon'].values())
         references += [script for entry in manifest['content_scripts'] for script in entry['js']]
         background = package.read('background.js').decode()
         imports = re.search(r'importScripts\((.*?)\)', background)
@@ -76,14 +74,12 @@ def verify(version):
                         references.append(posixpath.normpath(posixpath.join(posixpath.dirname(name), target)))
         missing = sorted(set(references) - set(names))
         assert not missing, f'Unresolved package references: {missing}'
-        dimensions = {}
         for size in (16, 32, 48, 128):
             icon_path = manifest['icons'][str(size)]
             content = package.read(icon_path)
             assert f'.{digest(content)[:12]}.' in icon_path, 'Icon reference is not bound to its content'
             assert content.startswith(b'\x89PNG\r\n\x1a\n')
             assert struct.unpack('>II', content[16:24]) == (size, size)
-            dimensions[str(size)] = [size, size]
         assert package.read('control/tabler-LICENSE.txt') == local('src/ui/dashboard/tabler-LICENSE.txt').read_bytes()
         assert package.read('control/motion-LICENSE.txt') == local('src/ui/dashboard/motion-LICENSE.txt').read_bytes()
         assert b'MIT' in package.read('control/motion-LICENSE.txt')
@@ -96,35 +92,21 @@ def verify(version):
         assert package.read('RELEASE.md') == local(f'local/build/release-notes-{version}.md').read_bytes(), 'Generated release notes differ'
         upstream_license = package.read('docs/licenses/bilibili-accelerator-MIT.txt')
         assert b'MIT License' in upstream_license and b'Copyright' in upstream_license, 'Upstream license notice missing'
-        result = {'passed': True, 'archive': listing['archive'], 'sha256': listing['sha256'], 'files': len(names),
-                  'checks': ['ZIP CRC', 'Exact unique safe package paths', 'Each packaged file matches release hashes and current build',
-                             'Build source and output hashes match current workspace', 'Consistent version and one MAIN bundle',
-                             'No toolbar popup; storage-only permissions and video-site hosts',
-                             'Manifest locale messages, background and HTML resource references resolve', 'Toolbar PNG dimensions', 'Tabler and Motion licenses preserved',
-                             'Bilingual README, privacy, changelog and unchanged upstream MIT notice included', 'Motion is locally bundled in both surfaces'],
-                  'references': sorted(set(references)), 'iconDimensions': dimensions}
+        result = {'passed': True, 'archive': listing['archive'], 'sha256': listing['sha256'], 'files': len(names)}
         return result
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--report', help='Optional workspace-relative report path; must not already exist.')
-    args = parser.parse_args()
     version = json.loads(local('package.json').read_text(encoding='utf-8-sig'))['version']
     assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Invalid package version'
-    report = local(args.report or f'local/build/package-validation-{version}.json')
+    report = local(f'local/build/package-validation-{version}.json')
     if report.exists():
-        if args.report:
-            raise FileExistsError(f'Refusing to overwrite report: {args.report}')
         report = report.with_name(report.stem + '-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + report.suffix)
     try:
         result = verify(version)
     except Exception as error:
         result = {'passed': False, 'error': str(error), 'errorType': type(error).__name__}
     result.update(version=version, at=datetime.now(timezone.utc).isoformat())
-    scope = ['scripts/lib/verify-package.py', 'scripts/build.mjs', 'scripts/lib/package.mjs', 'package.json', 'src/extension/manifest.json']
-    result['scope'] = scope
-    result['sourceSha256'] = {name: digest(local(name).read_bytes()) for name in scope}
     report.parent.mkdir(parents=True, exist_ok=True)
     with report.open('x', encoding='utf-8') as output:
         output.write(json.dumps(result, indent=2) + '\n')

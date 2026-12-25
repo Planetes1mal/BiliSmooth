@@ -96,8 +96,6 @@ async function measure(page) {
 }
 
 (async () => {
-  await fs.mkdir(output, { recursive: true });
-  if (await fs.stat(path.join(output, 'report.json')).catch(() => null)) throw Error('Report label already exists; choose a new --label to preserve evidence');
   const bundleFloating = async file => (await build({ absWorkingDir: root, entryPoints: [file], bundle: true, format: 'iife', platform: 'browser', target: ['chrome120'], write: false, loader: { '.css': 'text', '.svg': 'text' } })).outputFiles[0].text;
   const code = new Map(await Promise.all(sources.map(async file => [file, file.endsWith('floating/index.js') ? await bundleFloating(file) : await fs.readFile(path.join(root, file), 'utf8')])));
   const hashes = Object.fromEntries([...code].map(([file, text]) => [file, crypto.createHash('sha256').update(text).digest('hex')]));
@@ -167,8 +165,6 @@ async function measure(page) {
     if (!report.passed) process.exitCode = 1;
   } finally {
     await context?.close();
-    const resolved = path.resolve(profile);
-    if (!resolved.startsWith(path.resolve(output) + path.sep)) throw Error('Profile cleanup outside test output');
-    await fs.rm(resolved, { recursive: true, force: true });
+    await fs.rm(profile, { recursive: true, force: true });
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

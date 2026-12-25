@@ -8,7 +8,7 @@ const { requireLoginCookies, checkLogin } = require('../lib/login.cjs');
 const { ownSignals, guardProfile } = require('../lib/signed-in-profile.cjs');
 const local = require('../lib/local.cjs');
 const { assertBuildMatches, redactReportUrls } = require('../lib/evidence.cjs');
-const { observe, snapshot, summarize } = require('../lib/playback-observer.cjs');
+const { observe, snapshot, summarize, mediaPath, recordDash, decodedVideoTracks } = require('../lib/playback-observer.cjs');
 const root = path.resolve(__dirname, '../..');
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -105,31 +105,8 @@ function isProbe(arm, initiator) {
     arm === 'upstream' && ['fetchRange', 'runRace'].includes(frame.functionName) && /(?:^|\/)bili-accelerator\.page\.js(?:$|[?#])/.test(frame.url));
 }
 
-function mediaPath(raw) {
-  const url = new URL(raw);
-  // BiliSmooth's MCDN relay carries the original media URL in this one parameter.
-  // Retain only its pathname; the actual delivery host remains the proxy host.
-  const inner = url.hostname.startsWith('proxy-') && url.searchParams.get('url');
-  return inner ? new URL(inner).pathname : url.pathname;
-}
-
-function recordDash(run, payload) {
-  const data = payload?.data || payload?.result || payload;
-  if (!data?.dash && !data?.video_info?.dash) return;
-  const dash = data.dash || data.video_info.dash;
-  run.playinfoQuality = data.quality;
-  for (const kind of ['video', 'audio']) for (const representation of dash[kind] || []) {
-    const urls = [representation.baseUrl, representation.base_url, ...(representation.backupUrl || representation.backup_url || [])].filter(Boolean);
-    const paths = [...new Set(urls.map(mediaPath))];
-    const row = { kind, quality: representation.id, width: representation.width, height: representation.height,
-      bandwidthBps: representation.bandwidth, codec: representation.codecs, frameRate: representation.frameRate || representation.frame_rate, paths };
-    if (!run.dashRepresentations.some(existing => JSON.stringify(existing) === JSON.stringify(row))) run.dashRepresentations.push(row);
-  }
-}
-
-function createNetworkTracker(cdp, run, stop, addBytes, onBodyBytes) {
+function createNetworkTracker(cdp, run, stop, addBytes) {
   const all = new Map();
-  const safeAddress = raw => { try { const url = new URL(raw); return { host: url.host, path: url.pathname }; } catch { return { host: '', path: '' }; } };
   const finish = (row, at, status) => {
     row.totalMs = Math.max(0, (at - row.startedTimestamp) * 1000);
     row.transferMs = row.ttfbMs === null ? null : Math.max(0, row.totalMs - row.ttfbMs);
@@ -139,10 +116,10 @@ function createNetworkTracker(cdp, run, stop, addBytes, onBodyBytes) {
   cdp.on('Network.requestWillBeSent', event => {
     const previous = all.get(event.requestId);
     if (previous && event.redirectResponse) { previous.status = event.redirectResponse.status; finish(previous, event.timestamp, 'redirect'); }
-    const address = safeAddress(event.request.url), headers = event.request.headers;
+    const { host, pathname } = new URL(event.request.url), headers = event.request.headers;
     const range = Object.entries(headers).find(([key]) => key.toLowerCase() === 'range')?.[1] || null;
     const facts = hostPolicy.describe(event.request.url);
-    const row = { id: `${event.requestId}-${run.requests.length}`, phase: run.currentPhase || null, ...address, resourcePath: mediaPath(event.request.url),
+    const row = { id: `${event.requestId}-${run.requests.length}`, phase: run.currentPhase || null, host, path: pathname, resourcePath: mediaPath(event.request.url),
       hostClass: facts.relaySource ? 'mcdn' : facts.shared ? 'pcdn' : facts.international ? 'international' : facts.distribution ? 'cdn' : 'other',
       method: event.request.method,
       resourceType: event.type, range, rangeLength: rangeLength(range), startedTimestamp: event.timestamp,
@@ -177,8 +154,6 @@ function createNetworkTracker(cdp, run, stop, addBytes, onBodyBytes) {
     // Use the larger of body or encoded progress to avoid undercounting a budget.
     const accounted = Math.max(row.bytes, row.encodedBytes);
     addBytes(accounted - (row.accountedBytes || 0), row.phase); row.accountedBytes = accounted;
-    onBodyBytes?.({ at: Date.parse(row.startedAt) + (event.timestamp - row.startedTimestamp) * 1000,
-      bytes: event.dataLength, role: row.isMedia ? row.role : 'other' });
   });
   cdp.on('Network.loadingFinished', event => {
     const row = all.get(event.requestId);
@@ -295,10 +270,7 @@ function summarizeRun(run, rate = 1) {
     ? run.candidateDiagnostics.session.races.reduce((sum, race) => sum + race.samples.reduce((bytes, sample) => bytes + sample.bytes, 0), 0)
     : run.candidateDiagnostics?.probeBytes ?? null;
   run.summary.deliveryHosts = [...new Set(run.requests.filter(row => row.role === 'playback' && row.bytes > 0).map(row => row.host))];
-  run.summary.decodedVideoTracks = run.mediaProperties.flatMap(event => event.properties.filter(item => item.name === 'kVideoTracks').flatMap(item => {
-    try { return JSON.parse(item.value).map(track => ({ codec: track.codec, codedSize: track['coded size'], naturalSize: track['natural size'] })); }
-    catch { return []; }
-  }));
+  run.summary.decodedVideoTracks = decodedVideoTracks(run.mediaProperties);
   const representations = run.dashRepresentations.filter(row => row.kind === 'video' &&
     run.requests.some(request => request.role === 'playback' && request.bytes > 0 && row.paths.includes(request.resourcePath)));
   const correctQualityAndRate = sample => sample.media && Math.abs(sample.media.rate - rate) < 0.01 &&
@@ -654,6 +626,6 @@ async function main(argv = process.argv.slice(2)) {
   if (report.status !== 'complete') process.exitCode = 2;
 }
 
-module.exports = { options, benchmarkWindow, normalizeVideos, makeSchedule, rangeLength, isProbe, createNetworkTracker, recordDash, summarizeRun,
-  summarizeGroups, summarizeComparisons, cohort, hiddenIntervals, foregroundDuration, measuredPhaseSummary, qualityCoverage, matchesDefaultRuntime, segmentJumps };
+module.exports = { normalizeVideos, makeSchedule, createNetworkTracker, summarizeRun, summarizeGroups, summarizeComparisons,
+  measuredPhaseSummary, qualityCoverage, matchesDefaultRuntime, segmentJumps };
 if (require.main === module) main().catch(error => { console.error(redactReportUrls(String(error))); process.exitCode = 1; });

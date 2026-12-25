@@ -118,8 +118,7 @@ async function qualityFixture(context) {
     const extensionId = hash(publicKey).slice(0, 32).replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
     await fs.writeFile(path.join(extension, 'manifest.json'), JSON.stringify({ ...manifest, key: publicKey.toString('base64') }));
     const mediaDirectory = path.join(tools, 'av-recovery-fixture');
-    try { await fs.access(path.join(mediaDirectory, 'metadata.json')); }
-    catch { execFileSync(process.execPath, [path.join(__dirname, 'media-fixture.cjs')], { timeout: 60000 }); }
+    execFileSync(process.execPath, [path.join(__dirname, 'media-fixture.cjs')], { timeout: 60000 });
     const metadata = JSON.parse(await fs.readFile(path.join(mediaDirectory, 'metadata.json'), 'utf8'));
     const video = await fs.readFile(path.join(mediaDirectory, 'video.webm')), audio = await fs.readFile(path.join(mediaDirectory, 'audio.webm'));
     if (hash(video) !== metadata.videoSha256 || hash(audio) !== metadata.audioSha256) throw Error('Native fixture checksum mismatch');

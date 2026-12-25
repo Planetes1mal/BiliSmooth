@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,8 +13,13 @@ export function isMain(moduleUrl) {
   return resolved === fileURLToPath(moduleUrl);
 }
 
-// For an entry point stored directly in scripts/.
-export const repositoryRoot = moduleUrl => path.resolve(fileURLToPath(new URL('..', moduleUrl)));
+export function dispatch({ table, folder, kind, usage }) {
+  const [name, ...rest] = process.argv.slice(2), entry = table[name];
+  if (!name || name === '--help') { console.log(usage()); process.exitCode = name ? 0 : 1; return; }
+  if (!entry) { console.error(`Unknown ${kind} "${name}".\n\n${usage()}`); process.exitCode = 1; return; }
+  spawn(process.execPath, [fileURLToPath(new URL(entry.file, folder)), ...(entry.args || []), ...rest], { stdio: 'inherit' })
+    .on('close', code => { process.exitCode = code ?? 1; });
+}
 
 export function option(args, name, fallback = null) {
   const prefix = `--${name}=`, found = args.find(value => value.startsWith(prefix));

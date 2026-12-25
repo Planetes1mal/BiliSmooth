@@ -83,7 +83,6 @@ This command does not upload or publish anything.`);
     const host = page.locator('#bilismooth-floating');
     await page.mouse.move(700, 740); await page.waitForTimeout(1200);
     await fs.mkdir(assets, { recursive: true });
-    await fs.mkdir(images, { recursive: true });
     await host.locator('#entry').hover(); await page.waitForTimeout(400); await host.locator('#preview').click();
     await page.mouse.move(700, 100); await page.waitForTimeout(700);
     await page.screenshot({ path: shot(1), omitBackground: false });

@@ -86,12 +86,14 @@ test('initial automatic storage handshake ignores removed ranking and preserves 
 test('initial fixed storage preference controls dispatch without restoring old automatic selection', async () => {
   const h = load();
   assert.equal(h.api.getConfig().pcdnHost, A);
-  h.message(settings.normalize({ selection: 'fixed', pcdnHost: A }));
+  h.message(settings.normalize({ selection: 'fixed', pcdnHost: B }));
   assert.equal(h.api.getConfig().selection, 'fixed');
-  assert.equal(h.api.getConfig().pcdnHost, A);
-  assert.equal(h.kernel.getConfig().pcdnHost, A);
+  assert.equal(h.api.getConfig().pcdnHost, B);
+  assert.equal(h.kernel.getConfig().pcdnHost, B);
   assert.equal(h.messages.filter(row => row.__bilismoothConfig === 'save').length, 0);
   assert.equal(h.api.getState().needReload, true, 'an already delivered manifest precedes the fixed preference');
+  await assertNativeDispatch(h, B); h.dispatches.length = 0;
+  h.message(settings.normalize({ selection: 'fixed', pcdnHost: A }));
   await assertNativeDispatch(h, A);
   h.kernel.destroy();
 });

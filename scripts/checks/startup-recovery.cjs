@@ -88,8 +88,6 @@ async function run(adaptive, directory, server, metadata, video, clusterOffset, 
   await assertBuildMatches(root, extension);
   const manifest = JSON.parse(await fs.readFile(path.join(extension, 'manifest.json'), 'utf8'));
   if (manifest.version !== expectedVersion) throw Error(`Build ${expectedVersion} before this test; found ${manifest.version}`);
-  manifest.key = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
-  await fs.writeFile(path.join(extension, 'manifest.json'), JSON.stringify(manifest));
   run.sourceSha256 = hash(await fs.readFile(path.join(extension, 'playback.js')));
   const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, ignoreHTTPSErrors: true,
     timezoneId: 'America/New_York', locale: 'en-US', viewport: { width: 1000, height: 750 },
@@ -141,8 +139,7 @@ async function run(adaptive, directory, server, metadata, video, clusterOffset, 
   let server, fatal;
   try {
     const mediaDir = path.join(local.tools, 'av-recovery-fixture');
-    try { await fs.access(path.join(mediaDir, 'metadata.json')); }
-    catch { execFileSync(process.execPath, [path.join(__dirname, 'media-fixture.cjs')], { timeout: 60000 }); }
+    execFileSync(process.execPath, [path.join(__dirname, 'media-fixture.cjs')], { timeout: 60000 });
     const metadata = JSON.parse(await fs.readFile(path.join(mediaDir, 'metadata.json'), 'utf8')), video = await fs.readFile(path.join(mediaDir, 'video.webm'));
     const audio = await fs.readFile(path.join(mediaDir, 'audio.webm'));
     if (hash(video) !== metadata.videoSha256 || hash(audio) !== metadata.audioSha256) throw Error('Native generated media checksum mismatch');

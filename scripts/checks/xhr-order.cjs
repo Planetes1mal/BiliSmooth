@@ -97,14 +97,13 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
       if (row.retry) report.checks.push({ name: row.scenario + ' synchronous retry uses the new route', passed: row.retry.status === 200 && new URL(row.retry.responseURL).pathname === '/new/retry', retry: row.retry });
       if (row.retry) report.checks.push({ name: row.scenario + ' retry has one successful native body outcome', passed: row.events.filter(event => event.request === 2).length === 1 && row.events.some(event => event.request === 2 && event.event === 'complete' && event.status === 200), events: row.events.filter(event => event.request === 2) });
       report.checks.push({ name: row.scenario + ' preserves consumer registration order', passed: row.consumerOrder.join(',') === 'first,second' });
-      report.checks.push({ name: row.scenario + ' yields exactly one terminal outcome for the original request', passed: initial.filter(event => event.who === 'internal' && event.event !== 'progress').length === 1 });
+      report.checks.push({ name: row.scenario + ' yields exactly one terminal outcome for the original request', passed: initial.filter(event => event.who === 'internal').length === 1 });
       if (row.zeroStatusBeforeTerminal.length) report.checks.push({ name: row.scenario + ' does not guess failure from DONE/status 0', passed: row.zeroStatusBeforeTerminal.every(count => count === 0) });
     }
     report.passed = report.checks.every(check => check.passed);
   } finally {
     await browser?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     const destination = path.join(outputDirectory, 'xhr-order-' + label + '.json');
-    await fs.mkdir(outputDirectory, { recursive: true });
     await fs.writeFile(destination, JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify({ report: destination, passed: report.passed, checks: report.checks.length, failures: report.checks.filter(check => !check.passed) }, null, 2));
     if (!report.passed) process.exitCode = 1;

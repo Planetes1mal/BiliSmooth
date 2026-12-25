@@ -170,17 +170,17 @@ async function startRecorder(page) {
     capture.recorder.start();
   }));
 }
-async function stopRecorder(page, { last = true } = {}) {
-  const encoded = await page.evaluate(async last => {
+async function stopRecorder(page) {
+  const encoded = await page.evaluate(async () => {
     const capture = window.demoCapture;
     capture.recorder.stop();
     await capture.done;
-    if (last) capture.stream.getTracks().forEach(track => track.stop());
+    capture.stream.getTracks().forEach(track => track.stop());
     const bytes = new Uint8Array(await new Blob(capture.parts, { type: 'video/mp4' }).arrayBuffer());
     let binary = '';
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(binary);
-  }, last);
+  });
   return Buffer.from(encoded, 'base64');
 }
 
@@ -463,5 +463,4 @@ before uploading an attachment or replacing the README demonstration.`);
   console.log(JSON.stringify(metadata, null, 2));
 }
 
-module.exports = { inspectMP4, retimeMP4 };
-if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error => { console.error(error); process.exitCode = 1; });

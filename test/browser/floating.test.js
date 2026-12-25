@@ -1,6 +1,6 @@
 // The floating control against a local stand-in for a Bilibili video page and a stubbed runtime contract.
 // The control is bundled from source the same way scripts/build.mjs does it.
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { build } from 'esbuild';
@@ -15,6 +15,12 @@ before(async () => {
   floatingSource = result.outputFiles[0].text;
 });
 after(async () => { await browser?.close(); });
+const opened = [];
+afterEach(async () => {
+  const fixtures = opened.splice(0);
+  for (const { context } of fixtures) await context.close();
+  assert.deepEqual(fixtures.flatMap(({ errors }) => errors), []);
+});
 
 const PAGE = '<!doctype html><style>body{margin:0;background:#fff}.bpx-player-container{position:absolute;left:120px;top:90px;width:1100px;height:620px;background:#18191c}.right-container{position:absolute;left:1250px;top:60px;width:380px;height:900px;background:#e3e5e7}#outside{position:absolute;left:400px;top:20px}</style><button id="outside">page</button><div class="bpx-player-container"><div class="bpx-player"><video></video></div></div><aside class="right-container"></aside>';
 
@@ -33,7 +39,6 @@ async function fixture({ origin = 'https://www.bilibili.com', path: page = '/vid
       delivery: { status: 'native', nativeHost: null, activeHost: null, nextTestAt: 0, switchLimitReached: false, canTest: true, comparedHosts: 0 }, settingsSave: { status: 'saved' }, ...extra, config };
     const notify = () => listeners.forEach(fn => fn());
     window.fixture = { state, calls: [], fail: false, notify };
-    window.BiliSmoothSettings = { ...BiliSmoothSettings };
     window.BiliSmoothRuntime = {
       getConfig: () => structuredClone(state.config),
       getViewState: () => ({ ...structuredClone(state), observedAt: Date.now(), speedObservedAt: state.lastMbps === null ? null : Date.now() }),
@@ -50,6 +55,7 @@ async function fixture({ origin = 'https://www.bilibili.com', path: page = '/vid
   }, state);
   await tab.addScriptTag({ content: floatingSource });
   const host = tab.locator('#bilismooth-floating');
+  opened.push({ context, errors });
   return { page: tab, context, errors, host };
 }
 const shadow = (page, selector, fn = node => node.textContent) => page.evaluate(([s, f]) => {
@@ -65,14 +71,12 @@ test('mounts collapsed on video paths only (also under a language prefix), avoid
   const off = await fixture({ path: '/' });
   await off.page.waitForTimeout(200);
   assert.equal(await off.page.locator('#bilismooth-floating').count(), 0, 'no control on the home page');
-  await off.context.close();
   for (const prefixed of ['/en/video/BV1u2bg6XECo', '/zh-Hans/video/BV1u2bg6XECo']) {
     const other = await fixture({ path: prefixed });
     await other.host.waitFor({ state: 'visible' });
-    await other.context.close();
   }
 
-  const { page, context, host, errors } = await fixture();
+  const { page, host } = await fixture();
   await host.waitFor({ state: 'visible' });
   assert.equal(await phase(page), 'edge');
   const player = await rect(page.locator('.bpx-player-container')), right = await rect(page.locator('.right-container'));
@@ -90,12 +94,10 @@ test('mounts collapsed on video paths only (also under a language prefix), avoid
   assert.equal(await phase(page), 'preview');
   await page.keyboard.press('Escape');
   assert.equal(await phase(page), 'edge');
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 test('the Settings switch keeps the control off video pages and mounts it again without a reload', async () => {
-  const { page, context, host, errors } = await fixture({ state: { config: { showFloating: false } } });
+  const { page, host } = await fixture({ state: { config: { showFloating: false } } });
   await page.waitForTimeout(200);
   assert.equal(await host.count(), 0, 'off: not mounted');
   await mutate(page, () => { fixture.state.config = BiliSmoothSettings.normalize({ ...fixture.state.config, showFloating: true }); fixture.notify(); });
@@ -103,12 +105,10 @@ test('the Settings switch keeps the control off video pages and mounts it again 
   await mutate(page, () => { fixture.state.config = BiliSmoothSettings.normalize({ ...fixture.state.config, showFloating: false }); fixture.notify(); });
   assert.equal(await host.count(), 0, 'turned off: unmounted');
   assert.equal(await page.evaluate(() => BiliSmoothFloating.resetPosition()), true, 'Reset position still answers the dashboard');
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 test('a header that renders after the first placement sends the collapsed control to a clear corner', async () => {
-  const { page, context, host } = await fixture();
+  const { page, host } = await fixture();
   await host.waitFor({ state: 'visible' });
   const before = await rect(host);
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div class="bili-header" style="position:fixed;left:0;top:0;width:100%;height:64px;background:#fff"><a href="/upload" style="position:absolute;right:16px;top:12px">upload</a></div>'));
@@ -116,7 +116,6 @@ test('a header that renders after the first placement sends the collapsed contro
   const header = await rect(page.locator('.bili-header')), after = await rect(host);
   assert.ok(overlaps(before, header), 'the first placement sat where the header renders');
   assert.ok(!overlaps(after, header), 'the control moved off the header');
-  await context.close();
 });
 
 test('a page that adds a button on every frame is scanned a few times, not once per frame, and the last button still counts', async () => {
@@ -208,7 +207,7 @@ test('other Bilibili hosts get no control and no page watchers, and Reset positi
 });
 
 test('unknown and blocked values show — and disable testing; Bilibili default turns routing off without a test', async () => {
-  const { page, context, host } = await fixture({ state: { lastMbps: null, bufferWallSeconds: null } });
+  const { page, host } = await fixture({ state: { lastMbps: null, bufferWallSeconds: null } });
   await host.waitFor({ state: 'visible' });
   await page.evaluate(() => BiliSmoothFloating.open());
   assert.equal(await shadow(page, '#speed'), '—');
@@ -221,11 +220,10 @@ test('unknown and blocked values show — and disable testing; Bilibili default 
   assert.equal(await shadow(page, '#server-value'), 'B站默认');
   assert.equal(await shadow(page, '#test', node => node.disabled), true, 'testing needs Automatic');
   assert.equal(await shadow(page, '#panel-state b'), '使用 B站默认线路');
-  await context.close();
 });
 
 test('the server menu writes Automatic, Bilibili default and fixed servers through the contract', async () => {
-  const { page, context, host } = await fixture({ state: { config: { mode: 'off' } } });
+  const { page, host } = await fixture({ state: { config: { mode: 'off' } } });
   await host.waitFor({ state: 'visible' });
   await page.evaluate(() => BiliSmoothFloating.open());
   const pick = async value => {
@@ -243,11 +241,10 @@ test('the server menu writes Automatic, Bilibili default and fixed servers throu
     { action: 'route', host: 'upos-sz-mirroraliov.bilivideo.com' }
   ]);
   assert.equal(await shadow(page, '#server-value'), '阿里云海外');
-  await context.close();
 });
 
 test('test speed, save failure and retry, opening the dashboard', async () => {
-  const { page, context, host } = await fixture();
+  const { page, host } = await fixture();
   await host.waitFor({ state: 'visible' });
   await page.evaluate(() => BiliSmoothFloating.open());
   await host.locator('#test').click(); await page.waitForTimeout(60);
@@ -280,11 +277,10 @@ test('test speed, save failure and retry, opening the dashboard', async () => {
   assert.equal(await shadow(page, '#save-notice', node => node.hidden), true);
   await host.locator('[data-action=dashboard]').click(); await page.waitForTimeout(60);
   assert.ok(await page.evaluate(() => fixture.calls.some(call => call.action === 'open-control')));
-  await context.close();
 });
 
 test('dragging snaps to an edge and persists; arrows move; Home and the menu reset; full screen hides', async () => {
-  const { page, context, host } = await fixture();
+  const { page, host } = await fixture();
   await host.waitFor({ state: 'visible' });
   const start = await rect(host);
   await page.mouse.move(start.x + 10, start.y + 10); await page.mouse.down();
@@ -306,7 +302,6 @@ test('dragging snaps to an edge and persists; arrows move; Home and the menu res
   await page.evaluate(() => BiliSmoothFloating.refresh()); await page.waitForTimeout(120);
   assert.equal(await page.evaluate(() => document.querySelector('#bilismooth-floating').hidden), false);
   assert.equal(await phase(page), 'edge');
-  await context.close();
 });
 
 const POSITION_KEY = 'bilismooth.panel.position.v3';
@@ -458,7 +453,7 @@ test('turning the control off during a drag leaves it collapsed and working when
 });
 
 test('theme, accent, language and reduced motion follow the settings; a new video collapses the panel', async () => {
-  const { page, context, host } = await fixture({ reducedMotion: 'reduce', colorScheme: 'dark', state: { config: { lang: 'en', accent: 'teal' } } });
+  const { page, host } = await fixture({ reducedMotion: 'reduce', colorScheme: 'dark', state: { config: { lang: 'en', accent: 'teal' } } });
   await host.waitFor({ state: 'visible' });
   const data = () => page.evaluate(() => ({ ...document.querySelector('#bilismooth-floating').dataset, lang: document.querySelector('#bilismooth-floating').lang }));
   assert.deepEqual([(await data()).theme, (await data()).accent, (await data()).lang, (await data()).motion], ['dark', 'teal', 'en', 'off']);
@@ -466,5 +461,4 @@ test('theme, accent, language and reduced motion follow the settings; a new vide
   assert.equal(await shadow(page, '[data-action=dashboard]'), 'Dashboard');
   await mutate(page, () => { fixture.state.mediaGeneration = 2; fixture.notify(); });
   assert.equal(await phase(page), 'edge');
-  await context.close();
 });

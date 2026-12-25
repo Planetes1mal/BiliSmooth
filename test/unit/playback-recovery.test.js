@@ -161,7 +161,7 @@ test('late old requests and race results cannot move a new network, player or vi
     const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
     const xhr = h.request(); h.advance(1000, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, cause);
     if (cause === 'network reset') h.api.resetNetwork();
-    else if (cause === 'player replacement') { h.replacePlayer(sharedEmitter({ ...h.video, isConnected: true }, { event: true, targetOnly: false })); h.api.getState(); }
+    else if (cause === 'player replacement') { h.replacePlayer(sharedEmitter({ ...h.video, isConnected: true })); h.api.getState(); }
     else h.scope.__playinfo__ = payload('42242147914');
     h.advance(250, { move: false }); await h.flush();
     assert.ok(h.pending.every(item => item.init.signal.aborted), cause);
@@ -184,7 +184,7 @@ test('recorded partial abort joins the prior failure without counting seek or re
     if (cause === 'seek') { h.video.seeking = true; h.video.emit('seeking'); }
     if (cause === 'pause') { h.video.paused = true; h.video.emit('pause'); }
     if (cause === 'emptied') h.video.emit('emptied');
-    if (cause === 'player replacement') { h.replacePlayer(sharedEmitter({ ...h.video }, { event: true })); h.api.getState(); }
+    if (cause === 'player replacement') { h.replacePlayer(sharedEmitter({ ...h.video })); h.api.getState(); }
     if (cause === 'network reset') h.api.resetNetwork();
     partial.cancel();
     h.video.seeking = false; h.video.paused = false;

@@ -66,7 +66,6 @@ await include('src/ui/dashboard/index.html', 'control/index.html');
 await include('src/ui/dashboard/motion-LICENSE.txt', 'control/motion-LICENSE.txt');
 await include('src/ui/dashboard/tabler-LICENSE.txt', 'control/tabler-LICENSE.txt');
 const html = outputs.get('control/index.html').toString()
-  .replace(/<meta\s+name=["']bilismooth-version["'][^>]*>/gi, '')
   .replace(/<head>/i, `<head>\n<meta name="bilismooth-version" content="${pkg.version}">`)
   .replaceAll('../icons/32.png', '../' + iconPaths[32]);
 outputs.set('control/index.html', Buffer.from(html));

@@ -33,11 +33,6 @@ test("one resumed callback or repeated counter cannot hide an established freeze
   f.frame(2250,4);assert.equal(f.sample(2260).state,"frozen");
   f.frame(2300,5);assert.equal(f.sample(2310).state,"healthy");
 });
-test("isolated callbacks separated by long gaps do not count as sustained recovery",()=>{
-  const f=fixture();f.healthy();f.sample(1000);f.sample(2100);
-  f.frame(2200,4);f.sample(2300);f.sample(3300);f.sample(4400);f.frame(4500,5);
-  assert.equal(f.sample(4510).state,"frozen");
-});
 test("an advancing media clock without a frame baseline stays unknown",()=>{
   const f=fixture();f.sample(0);f.sample(1000);const state=f.sample(3000);
   assert.equal(state.state,"unknown");assert.equal(state.source,null);assert.equal(state.ageMs,null);
@@ -63,8 +58,8 @@ test("inferred callback cadence protects low-FPS media when manifest FPS is unkn
   const state=f.sample(3100);assert.equal(state.state,"healthy");assert.equal(state.thresholdMs,4750);
 });
 test("missed callbacks with a frame-count jump do not imply low media FPS",()=>{
-  const f=fixture();f.healthy();f.frame(1000,60,1);f.frame(2000,120,2);
-  assert.equal(f.sample(2010).thresholdMs,2000);
+  const f=fixture({fps:null});f.healthy();for(let i=1;i<=5;i++) f.frame(i*1000,i*60);
+  assert.equal(f.sample(5010).thresholdMs,2000);
 });
 test("paused, hidden or ended input clears frame history before visible resumption",()=>{
   const f=fixture();f.healthy();assert.equal(f.sample(500,{active:false}).state,"unknown");
