@@ -64,11 +64,11 @@ export function createOverview(stack, app) {
     // Changing servers cannot help a blocked video; the floating control says the same.
     select.render(serverChoice(config), !!view.availability);
     const outcome = testResult(view, t, app.name), blocker = outcome ? null : testBlocker(view, t);
-    result.classList.toggle('done', !!outcome && outcome.key !== 'testing');
+    result.classList.toggle('done', !!outcome && !['testing', 'none'].includes(outcome.key));
     const resultKey = outcome ? outcome.text : blocker || '';
     if (result.dataset.key !== resultKey) {
       result.dataset.key = resultKey;
-      result.innerHTML = outcome && outcome.key !== 'testing' ? icon('check') : '';
+      result.innerHTML = outcome && !['testing', 'none'].includes(outcome.key) ? icon('check') : '';
       result.append(resultKey);
     }
     testButton.disabled = app.busy('retry') || !!testBlocker(view, t);

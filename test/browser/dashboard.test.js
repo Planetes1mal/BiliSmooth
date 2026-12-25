@@ -144,6 +144,18 @@ test('each measured server names the best quality of this video its speed likely
   assert.deepEqual(await labels(fast), [['Up to 1080P', false], ['May stutter', true], ['May stutter', true]]);
 });
 
+test('a test that was stopped or that no server finished reads No result without a check mark', async t => {
+  const race = verdict => ({ at: Date.now() - 600000, currentHost: cos, contenders: [ali, hw], verdict, samples: [] });
+  const page = await open(t, { hash: 'routes', settings: { lang: 'en' }, overrides: { delivery: { ...state.delivery, status: 'no-result' },
+    session: { ...state.session, races: [race('cancelled'), race('no-completion')] } } });
+  assert.deepEqual(await page.locator('.records .out').allTextContents(), ['No result', 'No result']);
+  for (const id of ['routes', 'overview']) {
+    await page.locator(`.nav a[data-page="${id}"]`).click();
+    const result = page.locator('.result:visible');
+    assert.equal(await result.textContent(), 'No result', id); assert.equal(await result.locator('svg').count(), 0, id);
+  }
+});
+
 test('theme, accent and language apply at once and are saved', async t => {
   const page = await open(t, { hash: 'settings', colorScheme: 'dark', settings: { theme: 'system' } });
   const root = page.locator('html');

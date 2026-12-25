@@ -244,6 +244,93 @@ test('repeated stalls start a race through the back-off, a win moves the whole v
 });
 
 const historyRows = h => { const entry = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.')); return entry ? JSON.parse(entry[1]).rows : []; };
+const rejected = h => { for (const item of h.pending) item.resolve({ status: 403 }); };
+
+test('a race stopped before a winner ends as cancelled, keeps the 10 s gap and never reads as a finished test', async () => {
+  const { testResult } = await import('../../src/ui/shared/playback.js');
+  const { translator } = await import('../../src/ui/shared/strings.js');
+  const words = h => ['zh', 'en'].map(lang => testResult(h.api.getViewState(), translator(lang), host => host)?.text);
+  for (const [cause, stop] of [
+    ['pause', h => h.video.emit('pause')],
+    ['seeking', h => h.video.emit('seeking')],
+    ['hidden', h => { h.document.hidden = true; h.document.emit('visibilitychange'); h.document.hidden = false; }]
+  ]) {
+    const h = harness(); h.buffer(120); h.video.emit('playing'); h.advance(3000, { frames: true });
+    h.request(); assert.equal(h.api.retry(), true, cause); h.advance(200, { frames: true }); stop(h); await h.flush();
+    let { session } = h.kernel.getState(); const stoppedAt = h.now();
+    assert.equal(session.racing, false, cause); assert.equal(session.lastRace.verdict, 'cancelled', cause);
+    assert.equal(session.nextTestAt, stoppedAt + 10000, cause); assert.equal(session.nextAutomaticAt, 0, cause);
+    assert.equal(h.api.getViewState().delivery.status, 'no-result', cause); assert.deepEqual(words(h), ['没有结果', 'No result'], cause);
+    h.advance(5000, { frames: true }); stop(h); h.request(media(), 'bytes=1048576-2097151');
+    assert.equal(h.api.retry(), false, cause); assert.equal(h.kernel.getState().session.nextTestAt, stoppedAt + 10000, 'a later stop does not extend the gap');
+    h.advance(5000, { frames: true }); assert.equal(h.api.retry(), true, cause);
+    rejected(h); await h.flush(); ({ session } = h.kernel.getState());
+    assert.equal(session.lastRace.verdict, 'no-completion', cause); assert.deepEqual(words(h), ['没有结果', 'No result'], cause); h.close();
+  }
+});
+
+test('a stopped automatic race leaves its Range and its stalls open, so a stuck segment is compared once the gap ends', async () => {
+  const stuck = harness(); stuck.buffer(120); stuck.advance(3000, { frames: true }); stuck.buffer(1);
+  stuck.request(); stuck.advance(1250, { move: false }); await stuck.flush(); assert.equal(stuck.pending.length, 2);
+  stuck.video.paused = true; stuck.video.emit('pause'); stuck.advance(500, { move: false }); stuck.video.paused = false; stuck.video.emit('playing');
+  stuck.advance(9000, { move: false }); await stuck.flush(); assert.equal(stuck.pending.length, 2, 'the gap holds');
+  stuck.advance(1000, { move: false }); await stuck.flush(); assert.equal(stuck.pending.length, 4, 'the same Range is compared again');
+  assert.equal(stuck.kernel.getState().session.lastRace.trigger, 'stuck'); stuck.close();
+
+  const h = harness(); h.buffer(120); h.advance(3000, { frames: true });
+  const stall = () => { h.video.readyState = 2; h.video.emit('waiting'); h.advance(1100, { move: false }); h.video.readyState = 4; h.video.emit('playing'); };
+  const done = h.request(media(), 'bytes=0-1048575'); h.advance(4000, { frames: true }); done.progress(1048576); done.complete(1048576);
+  stall(); h.advance(3100, { frames: true }); stall(); await h.flush(); assert.equal(h.pending.length, 2);
+  h.video.emit('seeking'); h.advance(9500, { frames: true }); await h.flush(); assert.equal(h.pending.length, 2, 'the gap holds');
+  h.advance(750, { frames: true }); await h.flush(); assert.equal(h.pending.length, 4, 'the unanswered stalls start a race');
+  assert.equal(h.kernel.getState().session.lastRace.trigger, 'stalls'); h.close();
+});
+
+const play = (h, from, count, elapsedMs = 300) => { for (let i = from; i < from + count; i++) {
+  const xhr = h.request(media(), `bytes=${i * 1048576}-${(i + 1) * 1048576 - 1}`); h.advance(elapsedMs, { frames: true }); xhr.progress(1048576); xhr.complete(1048576);
+} };
+const stallOnce = h => { h.video.readyState = 2; h.video.emit('waiting'); h.advance(1100, { move: false }); h.video.readyState = 4; h.video.emit('playing'); };
+const smooth = async (h, from) => { for (let i = 0; i < 15; i++) { play(h, from + i, 1); h.advance(700, { frames: true }); await h.flush(); } };
+
+test('a repeated race of one stuck Range moves only that Range, a second stuck Range moves the video', async () => {
+  const R = 'bytes=4194304-5242879', other = 'bytes=8388608-9437183';
+  for (const [name, range, seek, scope] of [['pause', R, false, 'fragment'], ['seek back', R, true, 'fragment'], ['another Range', other, true, 'video']]) {
+    const h = harness(); h.buffer(120); h.video.emit('playing'); h.advance(3000, { frames: true }); play(h, 0, 4); h.buffer(1);
+    const first = h.request(media(), R, () => {}); h.advance(1250, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, name);
+    if (seek) { h.video.seeking = true; h.video.emit('seeking'); first.cancel(); h.video.seeking = false; h.video.emit('seeked'); h.request(media(), range, () => {}); }
+    else { h.video.emit('pause'); h.video.emit('playing'); }
+    h.advance(10250, { move: false }); await h.flush(); assert.equal(h.pending.length, 4, name);
+    await h.deliver(h.pending[2]); await h.deliver(h.pending[3]);
+    const { session } = h.kernel.getState(); assert.equal(session.lastRace.trigger, 'stuck', name); assert.equal(session.lastRace.stalled, false, name);
+    assert.deepEqual(session.switches.map(change => change.scope), [scope], name); assert.equal(session.switchCount, scope === 'video' ? 1 : 0, name);
+    assert.equal(new URL(h.request(media(), 'bytes=5242880-6291455').url).hostname === A, scope === 'fragment', name);
+    if (scope === 'fragment') { h.buffer(120); await smooth(h, 10); assert.equal(h.pending.length, 4, `${name}, the Range counts as one failure`); }
+    h.close();
+  }
+});
+
+test('after a network reset, cleared data or a reconnect no race starts from earlier stalls or an earlier switch', async () => {
+  for (const [name, reset] of [['reset', h => h.api.resetNetwork()], ['clear data', h => h.api.clearData()], ['online', h => h.scope.emit('online')]])
+    for (const evidence of ['race running', 'race just finished', 'switched host']) {
+      const h = harness(), label = `${name}, ${evidence}`; h.buffer(120); h.video.emit('playing'); h.advance(3000, { frames: true });
+      if (evidence === 'race just finished') { play(h, 0, 4); assert.equal(h.api.retry(), true); rejected(h); await h.flush(); }
+      else play(h, 0, 1, 4000);
+      stallOnce(h); h.advance(3100, { frames: true }); stallOnce(h); await h.flush(); assert.equal(h.pending.length, 2, label);
+      if (evidence === 'switched host') { await h.deliver(h.pending[0]); await h.deliver(h.pending[1]); h.advance(3100, { frames: true }); play(h, 1, 2); assert.equal(h.kernel.getState().session.switchCount, 1); }
+      reset(h); await h.flush(); h.advance(500, { frames: true }); if (evidence === 'switched host') stallOnce(h);
+      await smooth(h, 5); assert.equal(h.pending.length, 2, label); assert.equal(historyRows(h).length, 0, label); h.close();
+    }
+});
+
+test('a stall on the host just switched to starts no race once it is more than a minute old', async () => {
+  for (const [pauseMs, races] of [[20000, 3], [61000, 2]]) {
+    const h = harness(); h.buffer(120); h.advance(3000, { frames: true }); play(h, 0, 1, 4000);
+    stallOnce(h); h.advance(3100, { frames: true }); stallOnce(h); await h.flush(); await h.deliver(h.pending[0]); await h.deliver(h.pending[1]);
+    h.advance(3100, { frames: true }); play(h, 1, 1); stallOnce(h); h.advance(6500, { frames: true }); await h.flush(); assert.equal(h.pending.length, 4);
+    h.video.paused = true; h.video.emit('pause'); h.advance(pauseMs, { move: false }); h.video.paused = false; h.video.emit('playing');
+    await smooth(h, 5); assert.equal(h.kernel.getState().session.races.length, races, `${pauseMs} ms`); h.close();
+  }
+});
 
 test('a sample past the end of the file is not a host failure unless another server or a requested Range shows that the file goes on', async () => {
   const body = (bytes, open) => { let sent = false; return { status: 206, body: { getReader: () => ({ read: async () => sent ? open ? new Promise(() => {}) : { done: true }
