@@ -21,13 +21,6 @@
     h1 { margin: 0; font-size: 23px; font-weight: 650; letter-spacing: -.5px; }
     .caption p { margin: 7px 0 0; color: #5b5f68; font-size: 12px; }
     button { display: inline-flex; align-items: center; justify-content: center; min-width: 88px; height: 36px; border: 1px solid #d9dbe1; border-radius: 8px; background: #fff; color: #24304d; font: inherit; font-size: 12px; cursor: pointer; }
-    button:hover { background: #e7e9ef; }
-    @media (max-width: 1000px) {
-      header { padding: 17px 30px; }
-      main { margin: 20px auto; }
-      .caption { padding-top: 15px; }
-      h1 { font-size: 20px; }
-    }
   </style>
 </head>
 <body>
@@ -62,21 +55,12 @@
       artwork.src = 'https://i0.hdslb.com/bfs/bilismooth-demo/test-video.png';
       await artwork.decode();
       const canvas = document.createElement('canvas');
-      const motion = new URLSearchParams(location.search).get('motion') === '1';
-      canvas.width = motion ? 960 : 1280;
-      canvas.height = motion ? 540 : 720;
+      canvas.width = 1280;
+      canvas.height = 720;
       const graphics = canvas.getContext('2d');
       const scale = Math.max(canvas.width / artwork.width, canvas.height / artwork.height);
       const width = artwork.width * scale, height = artwork.height * scale;
-      // One loop of the artwork; with motion a slow zoom that ends where it starts, so the loop is seamless.
-      const loop = motion ? 6 : 2;
-      const draw = seconds => {
-        const zoom = motion ? 1.015 + Math.sin(seconds / loop * 2 * Math.PI) * .008 : 1;
-        graphics.drawImage(artwork, (canvas.width - width * zoom) / 2,
-          (canvas.height - height * zoom) / 2, width * zoom, height * zoom);
-      };
-      // Record that loop once, then play it through Media Source Extensions like Bilibili's player, keeping a real
-      // buffer ahead of the playhead. Nothing is downloaded, so speed stays unknown.
+      const loop = 2;
       const type = 'video/webm;codecs=vp8';
       const stream = canvas.captureStream(0), track = stream.getVideoTracks()[0];
       const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 4000000 });
@@ -88,7 +72,7 @@
       await new Promise(resolve => {
         const frame = () => {
           const seconds = (performance.now() - begin) / 1000;
-          draw(Math.min(seconds, loop)); track.requestFrame();
+          graphics.drawImage(artwork, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height); track.requestFrame();
           if (seconds < loop) setTimeout(frame, 1000 / 30); else resolve();
         };
         frame();
@@ -117,11 +101,6 @@
       await fill();
       setInterval(() => { fill().catch(error => console.error(error)); }, 1000);
       await video.play();
-      const toggle = document.querySelector('#playback');
-      toggle.addEventListener('click', async () => {
-        if (video.paused) await video.play(); else video.pause();
-        toggle.textContent = isChinese ? (video.paused ? '播放' : '暂停') : (video.paused ? 'Play' : 'Pause');
-      });
     })().catch(error => { document.querySelector('.caption p').textContent = isChinese ? '演示视频未能启动。' : 'Demo video could not start.'; console.error(error); });
   </script>
 </body>

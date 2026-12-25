@@ -1,8 +1,5 @@
-// Delivery plans for media addresses. Protocol facts, policy intents and address rendering
-// are separate operations; none performs transport, storage or recovery.
 import settings from './settings.js';
 
-// Service domains and URL fields are interoperability data.
 const namespaces = [
   { suffixes: ['bilivideo.com', 'bilivideo.cn', 'bilivideo.net'], tag: 'distribution' },
   { suffixes: ['akamaized.net'], tag: 'international' },
@@ -10,6 +7,7 @@ const namespaces = [
   { suffixes: ['mcdn.bilivideo.com', 'mcdn.bilivideo.cn', 'mcdn.bilivideo.net'], tag: 'relay-source' },
   { suffixes: ['szbdyd.com'], tag: 'scheduler' }
 ];
+const mediaText = /m4s|mp4|flv|m3u8|upgcxcode|resource|live-bvc|[\t\n\r]/i;
 const within = (host, suffix) => host === suffix || host.endsWith('.' + suffix);
 const sharedMarker = params => Array.from(params).some(([key, value]) => key.toLowerCase() === 'os' && value.toLowerCase() === 'mcdn');
 function readAddress(input) {
@@ -21,12 +19,12 @@ function readAddress(input) {
     for (const group of namespaces) if (group.suffixes.some(suffix => within(host, suffix))) tags.add(group.tag);
     const numeric = host.startsWith('[') || labels.length === 4 && labels.every(label => /^\d+$/.test(label));
     const redirector = labels[0].startsWith('upos-') && labels[0].includes('302');
-    if (numeric || redirector || host === 'upos-sz-mirror14b.bilivideo.com' || sharedMarker(url.searchParams)) tags.add('shared');
+    if (numeric || redirector || host === 'upos-sz-mirror14b.bilivideo.com' || /mcdn|%/i.test(url.search) && sharedMarker(url.searchParams)) tags.add('shared');
     if (tags.has('relay-source')) tags.add('shared');
     const media = /\.(m4s|mp4|flv|m3u8)$/i.test(url.pathname)
       || ['upgcxcode', 'v1/resource', 'live-bvc'].some(prefix => url.pathname.startsWith('/' + prefix + '/'));
     const authorityEnd = url.href.indexOf('/', url.href.indexOf('://') + 3);
-    return { canonical: url.href, host, authority: url.host, tags, media,
+    return { canonical: url.href, host, tags, media,
       live: url.pathname.startsWith('/live-bvc/'), resourceFormat: url.pathname.startsWith('/v1/resource/'),
       unusualPort: !!url.port && !['80', '443'].includes(url.port),
       userInfo: url.username ? url.username + (url.password ? ':' + url.password : '') + '@' : '',
@@ -37,58 +35,39 @@ function originFor(authority) {
   if (typeof authority !== 'string' || /[/?#@\s]/.test(authority)) throw Error('Invalid delivery authority');
   return new URL('https://' + authority + '/').origin;
 }
-const renderers = {
-  direct: (address, authority) => {
-    const origin = originFor(authority);
-    return origin.slice(0, 8) + address.userInfo + origin.slice(8) + address.resource;
-  },
-  relay: (address, authority) => originFor(authority) + '/?' + new URLSearchParams([['url', address.canonical]]).toString()
-};
-// The same signed resource on another host, spelling preserved.
+function direct(address, authority) {
+  const origin = originFor(authority);
+  return origin.slice(0, 8) + address.userInfo + origin.slice(8) + address.resource;
+}
 export function addressForHost(raw, host) {
   const address = readAddress(raw);
   if (!address) throw Error('Invalid media address');
-  return renderers.direct(address, host);
+  return direct(address, host);
 }
 function describeAddress(address, config) {
   const tags = new Set(address?.tags || []);
   if (config.portHeuristic && address?.unusualPort) tags.add('shared');
   return { host: address?.host || '', media: !!address?.media, live: !!address?.live,
     shared: tags.has('shared'), relaySource: tags.has('relay-source'), international: tags.has('international'),
-    distribution: tags.has('distribution'), scheduler: tags.has('scheduler'), unusualPort: !!address?.unusualPort };
+    distribution: tags.has('distribution'), scheduler: tags.has('scheduler') };
 }
 function createPlanner(config) {
-  const enabled = config.enabled && config.mode !== 'off';
-  // Independently admitted intents compete by priority. A policy veto removes
-  // every transforming intent without coupling their matching implementations.
-  const intents = [
-    { id: 'selected-route', rank: 10, format: 'direct', authority: () => config.pcdnHost,
-      accepts: facts => facts.shared || facts.relaySource || config.selection === 'fixed' && (config.rewriteAkamai && facts.international
-        || config.mode === 'force' && (facts.distribution || facts.international)) },
-    { id: 'compatibility-relay', rank: 20, format: 'relay', authority: () => config.proxyHost,
-      accepts: (facts, address) => facts.relaySource && (config.mcdnStrategy === 'proxy-all'
-        || config.mcdnStrategy === 'proxy-v1' && address.resourceFormat) },
-    { id: 'scheduler-source', rank: 30, format: 'direct', authority: (_facts, address) => {
-      if (!address.sourceHint) return null;
-      const hint = readAddress(address.sourceHint.includes('://') ? address.sourceHint : 'https://' + address.sourceHint);
-      return hint?.host || null;
-    }, accepts: facts => facts.scheduler }
-  ];
+  function plan(address, facts) {
+    const hint = address.sourceHint, source = hint && readAddress(hint.includes('://') ? hint : 'https://' + hint)?.host;
+    if (source) return { url: direct(address, source), reason: 'scheduler-source' };
+    if (facts.relaySource && (config.mcdnStrategy === 'proxy-all' || config.mcdnStrategy === 'proxy-v1' && address.resourceFormat))
+      return { url: originFor(config.proxyHost) + '/?' + new URLSearchParams([['url', address.canonical]]), reason: 'compatibility-relay' };
+    if (facts.shared) return { url: direct(address, config.pcdnHost), reason: 'selected-route' };
+    return null;
+  }
   return raw => {
     const original = String(raw ?? ''), address = readAddress(raw), facts = describeAddress(address, config);
-    const admissible = enabled && facts.media && !facts.live && facts.host !== config.proxyHost;
-    const proposals = admissible ? intents.filter(intent => intent.accepts(facts, address))
-      .map(intent => ({ ...intent, host: intent.authority(facts, address) })).filter(intent => intent.host) : [];
-    const chosen = proposals.reduce((best, next) => !best || next.rank > best.rank ? next : best, null);
-    if (!chosen) return { changed: false, original, url: original,
-      reason: !enabled || !facts.media || facts.host === config.proxyHost ? 'ignored' : facts.live ? 'live-skip' : 'ok' };
-    const url = renderers[chosen.format](address, chosen.host);
-    return { changed: url !== original, original, url, reason: chosen.id, targetHost: chosen.host };
+    const planned = config.enabled && facts.media && !facts.live && facts.host !== config.proxyHost ? plan(address, facts) : null;
+    return planned ? { changed: planned.url !== original, original, ...planned } : { changed: false, original, url: original };
   };
 }
 function graphCopy(input) {
-  if (!input || typeof input !== 'object') return input;
-  const result = Array.isArray(input) ? [] : {}, copies = new Map([[input, result]]), pending = [input];
+  const copies = new Map([[input, Array.isArray(input) ? [] : {}]]), pending = [input];
   while (pending.length) {
     const source = pending.pop(), target = copies.get(source);
     for (const key of Object.keys(source)) {
@@ -100,7 +79,7 @@ function graphCopy(input) {
       Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
     }
   }
-  return result;
+  return copies;
 }
 function objects(input, depthLimit) {
   const queue = [{ value: input, depth: 0 }], seen = new Set(), found = [];
@@ -112,20 +91,23 @@ function objects(input, depthLimit) {
   }
   return found;
 }
-// route(raw): the plan for one address. prepare(payload): a routed copy of a playinfo payload. describe(raw): address facts.
 export function createPolicy(value) {
-  const config = settings.normalize(value), route = createPlanner(config), active = config.enabled && config.mode !== 'off';
+  const config = settings.normalize(value), route = createPlanner(config);
   function describe(raw) { return describeAddress(readAddress(raw), config); }
+  const mediaAddress = value => typeof value === 'string' && value.includes('/') && mediaText.test(value) && describe(value).media;
+  function carriesMedia(input) {
+    return objects(input, config.maxDepth).some(node => Object.values(node).some(mediaAddress)
+      || Array.isArray(node.url_info) && node.url_info.some(entry => typeof entry?.host === 'string'));
+  }
   function prepare(input) {
     if (!input || typeof input !== 'object') return { value: input, changed: false, rewrites: [] };
-    const copy = graphCopy(input), nodes = objects(copy, config.maxDepth), rewrites = [];
-    let changed = false;
-    for (const node of nodes) {
-      for (const key of Object.keys(node)) if (typeof node[key] === 'string') {
+    const rewrites = [], edits = [];
+    if (!config.enabled) return { value: input, changed: false, rewrites };
+    for (const node of objects(input, config.maxDepth)) {
+      for (const key of Object.keys(node)) if (typeof node[key] === 'string' && mediaText.test(node[key])) {
         const result = route(node[key]);
-        if (result.changed) { node[key] = result.url; rewrites.push(result); changed = true; }
+        if (result.changed) { edits.push([node, key, result.url]); rewrites.push(result); }
       }
-      if (!active) continue;
       const entries = node.url_info;
       if (Array.isArray(entries) && entries.length > 1 && entries.every(entry => typeof entry?.host === 'string')) {
         const allowed = entries.filter(entry => {
@@ -133,14 +115,15 @@ export function createPolicy(value) {
           return !describe(raw).shared && !sharedMarker(new URLSearchParams(String(entry.extra || '').replace(/^[?&]/, '')));
         });
         if (allowed.length && allowed.length < entries.length) {
-          node.url_info = allowed; changed = true;
+          edits.push([node, 'url_info', allowed]);
           for (const entry of entries) if (!allowed.includes(entry)) rewrites.push({ changed: true, original: entry.host, url: allowed[0].host, reason: 'live-address-filter' });
         }
       }
     }
-    return { value: changed ? copy : input, changed, rewrites };
+    if (!edits.length) return { value: input, changed: false, rewrites };
+    const copies = graphCopy(input);
+    for (const [node, key, value] of edits) copies.get(node)[key] = typeof value === 'string' ? value : value.map(entry => copies.get(entry));
+    return { value: copies.get(input), changed: true, rewrites };
   }
-  return Object.freeze({ route, prepare, describe });
+  return Object.freeze({ route, prepare, describe, carriesMedia });
 }
-const routingPolicy = Object.freeze({ createPolicy, addressForHost });
-export default routingPolicy;

@@ -1,10 +1,9 @@
-// Product behavior contracts: expected outcomes are explicit; no archived runtime is executed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import load from '../support/kernel-harness.js';
 import settings from '../../src/core/settings.js';
-import policy from '../../src/core/routing-policy.js';
-import probe from '../../src/page/network-probe.js';
+import * as policy from '../../src/core/routing-policy.js';
+import * as probe from '../../src/page/network-probe.js';
 const A = 'upos-sz-mirrorcosov.bilivideo.com', B = 'upos-sz-mirroraliov.bilivideo.com';
 const C = 'upos-tf-all-tx.bilivideo.com';
 const media = host => `https://${host}/upgcxcode/21/video.m4s?token=PRIVATE`;
@@ -74,17 +73,14 @@ test('compatibility relay all, resource-format-only and direct modes retain thei
     'https://' + A + '/v1/resource/video.m4s?sign=x');
 });
 
-test('scheduler source, alternate ports and international inclusion have independent switches', () => {
+test('scheduler sources and alternate ports have independent switches; ordinary addresses stay', () => {
   const scheduled = media('node.szbdyd.com') + '&xy_usource=' + B;
   assert.equal(policy.createPolicy({}).route(scheduled).url, media(B) + '&xy_usource=' + B);
   const unusual = media(A + ':8443');
   assert.equal(policy.createPolicy({ pcdnHost: B }).route(unusual).url, media(B));
   assert.equal(policy.createPolicy({ pcdnHost: B, portHeuristic: false }).route(unusual).url, unusual);
-  const international = media('upos-hz-mirrorakam.akamaized.net');
-  assert.equal(policy.createPolicy({ selection: 'fixed', rewriteAkamai: true }).route(international).url, media(A));
-  assert.equal(policy.createPolicy({ selection: 'fixed', mode: 'force', pcdnHost: B }).route(media(A)).url, media(B));
-  assert.equal(policy.createPolicy({ selection: 'fixed', mode: 'force', pcdnHost: B }).route(international).url, media(B));
-  for (const raw of [media(A), international]) assert.equal(policy.createPolicy({ mode: 'force', rewriteAkamai: true, pcdnHost: B }).route(raw).url, raw);
+  for (const raw of [media(A), media('upos-hz-mirrorakam.akamaized.net')]) for (const selection of ['auto', 'fixed'])
+    assert.equal(policy.createPolicy({ selection, pcdnHost: B }).route(raw).url, raw, 'the policy leaves ordinary addresses to the router');
   for (const config of [{ enabled: false }, { mode: 'off' }]) assert.equal(policy.createPolicy(config).route(peer).url, peer);
 });
 
@@ -94,14 +90,14 @@ test('delivery rendering preserves signed resource spelling and encodes the rela
   assert.equal(policy.addressForHost('https://old.test/video.m4s?', B + ':443'), 'https://' + B + '/video.m4s?');
   assert.throws(() => policy.addressForHost(source, 'other.test/path'));
   const raw = 'https://node.mcdn.bilivideo.cn/v1/resource/a.m4s?sig=a%2Bb%20c';
-  const resolved = policy.createPolicy({ mode: 'force', mcdnStrategy: 'proxy-all' }).route(raw).url;
+  const resolved = policy.createPolicy({ mcdnStrategy: 'proxy-all' }).route(raw).url;
   assert.equal(new URL(resolved).searchParams.get('url'), raw);
   assert.equal(policy.createPolicy({}).route(resolved).url, resolved);
 });
 
 test('overlapping address facts admit independent intents with an authoritative source preference', () => {
   const raw = media('node.szbdyd.com') + '&os=mcdn&xy_usource=' + C;
-  const configured = policy.createPolicy({ selection: 'fixed', mode: 'force', pcdnHost: B });
+  const configured = policy.createPolicy({ selection: 'fixed', pcdnHost: B });
   assert.equal(configured.describe(raw).shared, true);
   assert.equal(configured.describe(raw).scheduler, true);
   assert.equal(new URL(configured.route(raw).url).hostname, C);
@@ -161,17 +157,37 @@ test('unrelated JSON is untouched and changed cyclic objects retain their graph 
   assert.equal(result.__proto__.baseUrl, media(A)); assert.equal(input.__proto__.baseUrl, peer);
 });
 
+test('preparation never copies or edits a payload it leaves alone, and changed payloads keep unrelated text', () => {
+  const frozen = value => { for (const child of Object.values(value)) if (child && typeof child === 'object') frozen(child); return Object.freeze(value); };
+  let reads = 0;
+  const nested = levels => levels ? { child: nested(levels - 1) } : { get title() { reads++; return 'read'; } };
+  for (const [config, levels] of [[{}, 25], [{ enabled: false }, 0]]) {
+    const state = frozen({ videoData: { title: 'mp4 or m4s?', desc: 'line one\nline two', pic: 'https://i0.hdslb.com/bfs/a.jpg' }, sections: [nested(levels)] });
+    reads = 0; const result = policy.createPolicy(config).prepare(state);
+    assert.equal(result.value, state); assert.equal(result.changed, false); assert.deepEqual(result.rewrites, []);
+    assert.equal(reads, 0, 'a copy would read every property');
+  }
+  const input = frozen({ title: 'mp4 or m4s?', ...payload() }), result = policy.createPolicy({}).prepare(input);
+  assert.equal(result.value.title, 'mp4 or m4s?'); assert.equal(result.value.data.dash.video[0].baseUrl, media(A));
+  assert.equal(input.data.dash.video[0].baseUrl, peer); assert.equal(result.rewrites.length, 1);
+});
+
+test('addresses split by tabs or line breaks and escaped sharing markers are still recognized', () => {
+  const plan = policy.createPolicy({});
+  assert.equal(plan.prepare({ url: peer.replace('.m4s', '.m\t4s').replace('/upgcxcode/', '/up\ngcxcode/') }).changed, true);
+  for (const query of ['os=mcdn', 'OS=McDn', 'os=%6dcdn', '%6fs=mcdn']) assert.equal(plan.describe(media(B) + '&' + query).shared, true, query);
+  for (const query of ['os=cos', 'x=mcdn', 'a=%2C']) assert.equal(plan.describe(media(B) + '&' + query).shared, false, query);
+});
+
 test('existing and later playback globals plus JSON revivers use the same independent preparation contract', () => {
   for (const name of ['__playinfo__', '__INITIAL_STATE__', '__NEPTUNE_IS_MY_WAIFU__']) {
     const h = load({ config: { selection: 'fixed' }, globals: { [name]: payload() } });
     assert.equal(h.scope[name].data.dash.video[0].baseUrl, media(A));
     h.scope[name] = payload(); assert.equal(h.scope[name].data.dash.video[0].baseUrl, media(A));
-    h.api.destroy();
   }
   const h = load({ config: { selection: 'fixed' } });
   const parsed = h.scope.JSON.parse(JSON.stringify(payload()), (key, value) => key === 'id' ? 999 : value);
   assert.equal(parsed.data.dash.video[0].id, 999); assert.equal(parsed.data.dash.video[0].baseUrl, media(A));
-  h.api.destroy();
 });
 
 test('binary fetch string, URL and Request inputs retain native bodies and request options', async () => {
@@ -187,7 +203,7 @@ test('binary fetch string, URL and Request inputs retain native bodies and reque
     const call = h.calls.at(-1), effective = new Request(call.input, call.init);
     assert.equal(effective.url, media(A)); assert.equal(effective.cache, 'no-store');
     if (kind === 'request') { assert.equal(effective.headers.get('range'), 'bytes=10-20'); assert.equal(effective.credentials, 'omit'); controller.abort(); assert.equal(effective.signal.aborted, true); }
-    assert.equal(await result.text(), 'BINARY'); h.api.destroy();
+    assert.equal(await result.text(), 'BINARY');
   }
 });
 
@@ -203,10 +219,9 @@ test('transformed metadata responses keep native clone and independent body cons
     assert.equal((await response.json()).data.dash.video[0].baseUrl, media(A));
     assert.throws(() => response.clone(), TypeError);
   }
-  h.api.destroy();
 });
 
-test('completed XHR readers restore on destroy and reused XHR objects cannot leak the previous transformed body', () => {
+test('reused XHR objects cannot leak the previous transformed body', () => {
   const h = load({ config: { selection: 'fixed' } });
   const address = 'https://api.bilibili.com/x/player/playurl';
   const xhr = h.xhr(address, { text: JSON.stringify(payload()), complete: true });
@@ -214,14 +229,11 @@ test('completed XHR readers restore on destroy and reused XHR objects cannot lea
   xhr.open('GET', address); xhr.send(); xhr.status = 200; xhr.text = '{"data":{"unrelated":true}}'; xhr.readyState = 4;
   xhr.emit('load'); xhr.emit('loadend', { loaded: xhr.text.length });
   assert.deepEqual(JSON.parse(xhr.responseText), { data: { unrelated: true } });
-  h.api.destroy();
-  assert.equal(Object.hasOwn(xhr, 'response'), false); assert.equal(Object.hasOwn(xhr, 'responseText'), false);
-  assert.equal(h.scope.XMLHttpRequest.prototype.open, h.native.open);
 });
 
 test('synchronous XHR reuse retains the completed body evidence before native fields reset', () => {
   for (const event of ['readystatechange', 'load']) {
-    const h = load({ config: { selection: 'fixed' } });
+    const h = load();
     const xhr = new h.scope.XMLHttpRequest();
     xhr.addEventListener(event, () => { if (xhr.readyState === 4) { xhr.open('GET', media(B)); xhr.send(); } });
     xhr.open('GET', peer); xhr.send(); xhr.status = 200; xhr.responseURL = media(A);
@@ -231,7 +243,6 @@ test('synchronous XHR reuse retains the completed body evidence before native fi
     assert.equal(completed[0].id, h.events.find(value => value.type === 'request').id);
     assert.equal(completed[0].bytes, 256); assert.equal(completed[0].responseUrl, media(A));
     assert.equal(completed[0].complete, true); assert.equal(xhr.url, media(B));
-    h.api.destroy();
   }
 });
 
@@ -246,7 +257,6 @@ test('lightweight kernel flags expose reload and current delivery state without 
   assert.equal(h.api.getFlags().needReload, h.api.getState().needReload);
   const changed = h.api.getFlags(); changed.needReload = false;
   assert.equal(h.api.getFlags().needReload, true);
-  h.api.destroy();
 });
 
 test('protected capability slots remain inert when a later page publisher assigns SDKs or peer constructors', () => {
@@ -264,20 +274,20 @@ test('protected capability slots remain inert when a later page publisher assign
     const gate = h.scope[name]; h.scope[name] = function Publisher() { initialized++; };
     assert.equal(h.scope[name], gate); assert.throws(() => new h.scope[name](), { name: 'NotAllowedError' });
   }
-  assert.equal(initialized, 0); h.api.destroy(); assert.equal(h.api.getFlags().needReload, true);
+  assert.equal(initialized, 0);
 });
 
 test('startup removes legacy ranking and feedback keys without probing or adopting their target', async () => {
   for (const age of [5 * 3600000, 6 * 3600000 + 1, 'corrupt']) {
-    const rank = 'bilismooth.routing.rank.v4.America/New_York|en-US', old = 'biliSmooth.playback-feedback.v1.America/New_York|en-US';
-    const store = new Map([[rank, JSON.stringify({ ranking: [C], at: age === 'corrupt' ? 'bad-time' : 1800000000000 - age })],
-      [old, JSON.stringify({ version: 1, rows: [{ host: A, failedAt: 1799999999000 }] })], ['unrelated', 'retained']]);
+    const rank = 'bilismooth.routing.rank.v3.America/New_York|en-US', unreleased = rank.replace('.v3.', '.v4.'), old = 'biliSmooth.playback-feedback.v1.America/New_York|en-US';
+    const store = new Map([[rank, JSON.stringify({ ranking: [C], at: age === 'corrupt' ? 'bad-time' : 1800000000000 - age })], [unreleased, '{}'],
+      [old, JSON.stringify({ version: 1, rows: [{ host: A, stableAt: 0, timeouts: [1799999999000] }] })], ['unrelated', 'retained']]);
     const h = load({ store, fetch: () => { throw Error('startup must not probe'); } });
     h.scope.__playinfo__ = payload(); await h.flush();
     assert.equal(h.calls.length, 0); assert.equal(h.config().pcdnHost, A);
-    assert.equal(store.has(rank), false); assert.equal(store.has(old), false); assert.equal(store.get('unrelated'), 'retained');
+    assert.deepEqual([rank, unreleased, old].filter(key => store.has(key)), []); assert.equal(store.get('unrelated'), 'retained');
     store.set(rank, 'new unrelated observation'); h.scope.__playinfo__ = payload(); await h.flush();
-    assert.equal(store.has(rank), true, 'legacy cleanup runs at startup only'); h.api.destroy();
+    assert.equal(store.has(rank), true, 'legacy cleanup runs at startup only');
   }
 });
 

@@ -1,7 +1,6 @@
 const fs=require('node:fs/promises'),path=require('node:path');
 const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'../..'),out=path.join(require('../lib/local.cjs').store,'listing','global');
-// Extension PNG icons rendered from the vector logo; the 128 px icon gets a 16 px margin.
 async function makeIcons(browser){
  const iconDir=path.join(root,'src/extension/icons');await fs.mkdir(iconDir,{recursive:true});
  const svg=await fs.readFile(path.join(root,'src/ui/icon.svg'),'utf8');

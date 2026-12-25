@@ -1,5 +1,3 @@
-// Local Chromium regression: a scrollbar is not usable space for floating UI.
-// The helper extension sets real per-tab browser zoom. It has no production role.
 const fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
 const { chromium } = require('playwright');
 const { build } = require('esbuild');
@@ -8,7 +6,6 @@ const root = path.resolve(__dirname, '../..');
 const version = require('../../package.json').version;
 const label = runLabel() || 'current';
 const output = createEvidenceOutput({ root, suite: 'viewport' });
-// The floating control is bundled from source exactly as scripts/build.mjs does; the last entry is that bundle.
 const sources = ['dist/extension/settings.js', 'src/ui/motion-runtime.js', 'src/ui/floating/index.js'];
 const specs = [
   { name: 'classic-scrollbar', gutter: 'auto' },
@@ -28,8 +25,6 @@ async function fixture(page, spec, code) {
   await page.evaluate(spec => {
     document.documentElement.style.cssText = 'overflow-y:scroll;scrollbar-gutter:' + spec.gutter;
     document.body.style.cssText = 'margin:0;min-height:2000px;background:#f6f7f8;width:' + (spec.bodyWidth || 'auto');
-    // Independently measures the browser's fixed-position containing block,
-    // including both reserved gutters. Body width must not define this boundary.
     const bounds = document.createElement('div'); bounds.id = 'fixture-paint-bounds';
     bounds.style.cssText = 'position:fixed;inset:0;pointer-events:none;visibility:hidden';
     document.body.append(bounds);
@@ -40,8 +35,8 @@ async function fixture(page, spec, code) {
     const callbacks = new Set(), config = BiliSmoothSettings.normalize();
     const state = { config, media: { present: true, playback: 'playing', frameHealth: { state: 'healthy', ageMs: 25 } },
       status: 'smooth', observedAt: Date.now(), mediaGeneration: 1, bufferWallSeconds: 14.2,
-      lastMbps: 16, lastTransferAt: Date.now(), actualHost: config.pcdnHost, settingsSave: { status: 'saved' } };
-    window.viewportFixture = { state, notify() { state.observedAt = state.lastTransferAt = Date.now(); callbacks.forEach(fn => fn()); } };
+      lastMbps: 16, speedObservedAt: Date.now(), actualHost: config.pcdnHost, settingsSave: { status: 'saved' } };
+    window.viewportFixture = { state, notify() { state.observedAt = state.speedObservedAt = Date.now(); callbacks.forEach(fn => fn()); } };
     window.BiliSmoothRuntime = { getConfig: () => structuredClone(config), getState: () => structuredClone(state),
       getViewState: () => structuredClone(state), subscribe(fn) { callbacks.add(fn); return () => callbacks.delete(fn); },
       setConfig(patch) { Object.assign(config, patch); viewportFixture.notify(); }, async flushSettings() {},
@@ -67,8 +62,6 @@ async function measure(page) {
     const controls = [...shadow.querySelectorAll('button,.dot,.mk,.ic,.brand-tile,small')].filter(visible).map(node => ({
       node: node.id || node.className || node.tagName, rect: rect(node.getBoundingClientRect())
     }));
-    // Range geometry is clipped only by ancestor overflow, never by the viewport
-    // under test. Thus intentionally ellipsized host labels are not false alarms.
     const texts = [], walker = document.createTreeWalker(shadow, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
@@ -96,8 +89,6 @@ async function measure(page) {
 }
 
 (async () => {
-  await fs.mkdir(output, { recursive: true });
-  if (await fs.stat(path.join(output, 'report.json')).catch(() => null)) throw Error('Report label already exists; choose a new --label to preserve evidence');
   const bundleFloating = async file => (await build({ absWorkingDir: root, entryPoints: [file], bundle: true, format: 'iife', platform: 'browser', target: ['chrome120'], write: false, loader: { '.css': 'text', '.svg': 'text' } })).outputFiles[0].text;
   const code = new Map(await Promise.all(sources.map(async file => [file, file.endsWith('floating/index.js') ? await bundleFloating(file) : await fs.readFile(path.join(root, file), 'utf8')])));
   const hashes = Object.fromEntries([...code].map(([file, text]) => [file, crypto.createHash('sha256').update(text).digest('hex')]));
@@ -132,8 +123,6 @@ async function measure(page) {
       const phases = [];
       for (const phase of ['edge', 'preview', 'panel']) {
         if (phase === 'preview') {
-          // Focus is a genuine supported reveal path and does not depend on an
-          // already-clipped pointer target being clickable.
           await page.locator('#bilismooth-floating #entry').focus();
         } else if (phase === 'panel') await page.evaluate(() => BiliSmoothFloating.open());
         await page.evaluate(() => viewportFixture.notify());
@@ -167,8 +156,6 @@ async function measure(page) {
     if (!report.passed) process.exitCode = 1;
   } finally {
     await context?.close();
-    const resolved = path.resolve(profile);
-    if (!resolved.startsWith(path.resolve(output) + path.sep)) throw Error('Profile cleanup outside test output');
-    await fs.rm(resolved, { recursive: true, force: true });
+    await fs.rm(profile, { recursive: true, force: true });
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

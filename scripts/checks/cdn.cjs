@@ -1,5 +1,3 @@
-// Compare real signed DASH bytes through native, same-origin browser Fetch.
-// This is a bounded delivery measurement, not a 4K decoding/playback benchmark.
 'use strict';
 const fs = require('node:fs/promises'), path = require('node:path');
 const { chromium } = require('playwright');
@@ -20,7 +18,6 @@ if (target.origin !== 'https://www.bilibili.com' || target.username || target.pa
   throw Error('--url must be a public https://www.bilibili.com/video/BV.../ or /video/av.../ page');
 target.hash = '';
 const hosts = [...new Set((option('hosts') || settings.candidatePool.join(',')).split(',').map(host => host.trim().toLowerCase()))];
-// The hosts a user may choose (upos and bcache under bilivideo), plus upos hosts on Akamai.
 const isUpOsHost = host => settings.isCdnHost(host) || /^upos-[a-z0-9-]+\.akamaized\.net$/.test(host);
 if (!hosts.length || hosts.length > 20 || hosts.some(host => !isUpOsHost(host)))
   throw Error('--hosts must contain 1–20 upos or bcache CDN hostnames');
@@ -35,14 +32,10 @@ const hedged = args.includes('--parallel') && args.includes('--hedge'), maxRound
 if (!Number.isInteger(rounds) || rounds < 2 || rounds > maxRounds) throw Error(`--rounds must be 2–${maxRounds}`);
 if (!Number.isInteger(maxBytes) || maxBytes < 65536 || maxBytes > 2097152) throw Error('--bytes must be 65536–2097152');
 const authenticatedRun = args.includes('--auth'), includeSourceHosts = args.includes('--include-source-hosts');
-// Parallel mode: the same number of bytes fetched as one Range from one host, or split into concurrent Ranges across
-// two or three hosts, or across three connections to one host. Each arm reads its own random offset.
 const parallel = args.includes('--parallel'), armBytes = Number(option('arm-bytes') || 4194304), parallelTimeoutMs = 30000;
 if (parallel && (hosts.length < 2 || hosts.length > 3)) throw Error('--parallel needs 2 or 3 --hosts');
 if (parallel && (!Number.isInteger(armBytes) || armBytes < 1048576 || armBytes > 8388608)) throw Error('--arm-bytes must be 1–8 MiB');
 if (parallel && includeSourceHosts) throw Error('--parallel takes its hosts from --hosts only');
-// --adaptive replaces the equal splits with a chunk scheduler (measureAdaptiveInBrowser): one lane per host, or two
-// lanes on the first host and one on each other host.
 const adaptive = parallel && args.includes('--adaptive'), chunkBytes = Number(option('chunk-bytes') || 262144);
 if (adaptive && (!Number.isInteger(chunkBytes) || chunkBytes < 262144 || chunkBytes > armBytes / 2)) throw Error('--chunk-bytes must be 256 KiB to half of --arm-bytes');
 const parallelArms = () => adaptive
@@ -53,11 +46,7 @@ const parallelArms = () => adaptive
     { name: `split2:${hosts[0]}+${hosts[1]}`, kind: 'split', hosts: hosts.slice(0, 2) },
     ...(hosts.length === 3 ? [{ name: `split3:${hosts.join('+')}`, kind: 'split', hosts: [...hosts] }] : []),
     { name: `same3:${hosts[0]}`, kind: 'split', hosts: [hosts[0], hosts[0], hosts[0]] }];
-// An adaptive arm may read each lane's last chunk twice (end-game duplicates), so it budgets one extra chunk per lane.
 const armBudget = arm => arm.kind === 'adaptive' ? armBytes + arm.hosts.length * chunkBytes : armBytes;
-// --hedge reads from one host and asks the other host for the rest only when the read runs slow (measureHedgeInBrowser),
-// once with each host as the primary. Budget: per read the whole Range plus at most the whole Range again from the
-// backup, and one unhedged warm-up read per host.
 const hedgeFactor = Number(option('hedge-factor') || 2);
 if (hedged && hosts.length !== 2) throw Error('--hedge needs exactly 2 --hosts');
 if (hedged && adaptive) throw Error('--hedge and --adaptive are separate arms');
@@ -143,8 +132,6 @@ async function acquire(page) {
     if (quality === '4k' && !observed.some(is4k)) {
       report.acquisition.qualitySelection = await selectNative4k(page);
       if (report.acquisition.qualitySelection.clicked) {
-        // Wait for the site's quality action to supply an authorized representation.
-        // Never synthesize a higher-quality manifest or change its signed media path.
         const qualityDeadline = Date.now() + 20000;
         while (!observed.some(is4k) && Date.now() < qualityDeadline) await page.waitForTimeout(250);
       }
@@ -181,7 +168,6 @@ async function acquire(page) {
       bitrateAt2xMbps: Number(chosen.bandwidth) > 0 && Number(audioTrack?.bandwidth) > 0 ? (Number(chosen.bandwidth) + Number(audioTrack.bandwidth)) * 2 / 1000000 : null,
       bitrateBasis: 'Selected offered video plus highest-bandwidth ordinary DASH audio; average manifest demand, not peak segment demand or confirmed player selection.' };
     await page.evaluate(() => { for (const video of document.querySelectorAll('video')) video.pause(); });
-    // Leaving the video page stops its segment scheduler; only our sequential Fetches remain.
     await page.goto(target.origin + '/robots.txt', { waitUntil: 'domcontentloaded', timeout: 25000 });
     if (new URL(page.url()).origin !== target.origin) throw Error('Measurement document left the Bilibili origin');
     return source.href;
@@ -229,8 +215,6 @@ async function measureInBrowser({ url, offset = 0, maxBytes = 2097152, timeoutMs
       if (reader) await reader.cancel().catch(() => {});
     }
 }
-// Fetches parts concurrently and reports the wall time until the last one finished, plus the SHA-256 of the
-// concatenated bytes. Only host names leave the page; the signed URLs stay inside.
 async function measureParallelInBrowser({ parts, timeoutMs }) {
   const hex = buffer => [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, '0')).join('');
   async function one({ url, offset, bytes }) {
@@ -269,11 +253,6 @@ async function measureParallelInBrowser({ parts, timeoutMs }) {
   }
   return { wallMs, sha256, parts: results.map(({ chunks, ...result }, index) => ({ host: new URL(parts[index].url).hostname, offset: parts[index].offset, ...result })) };
 }
-// Chunk scheduler: each lane (one connection to one host) takes the next bytes when it is free. A lane's first chunk is
-// chunkBytes; after that it takes about targetMs of its own measured rate, so a fast lane takes the rest in one request
-// instead of paying a first-byte wait per chunk, and a slow lane keeps small chunks. A lane slower than the best by retireFactor stops after its chunk. When no chunk is
-// left, a free lane also fetches a chunk still in flight elsewhere (end game); the first complete copy wins and the
-// other is cancelled. Only host names leave the page.
 async function measureAdaptiveInBrowser({ lanes, offset, bytes, chunkBytes, timeoutMs, retireFactor, targetMs = 1500 }) {
   const hex = buffer => [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, '0')).join('');
   const started = performance.now(), deadline = started + timeoutMs, chunks = [];
@@ -317,7 +296,6 @@ async function measureAdaptiveInBrowser({ lanes, offset, bytes, chunkBytes, time
     while (!lane.retired && performance.now() < deadline && (cursor < bytes || !chunks.every(chunk => chunk.data))) {
       let chunk = allocate(lane);
       if (!chunk) {
-        // End game: the oldest unfinished chunk this lane is not already on, at most two copies at a time.
         chunk = chunks.find(item => !item.data && item.attempts.length < 2 && !item.attempts.some(attempt => attempt.lane === lane.id));
         if (!chunk) {
           if (chunks.some(item => !item.data)) { await new Promise(resolve => setTimeout(resolve, 50)); continue; }
@@ -339,11 +317,6 @@ async function measureAdaptiveInBrowser({ lanes, offset, bytes, chunkBytes, time
   return { wallMs, ok, sha256, receivedBytes, duplicates, cancelled, chunks: chunks.length,
     lanes: state.map(lane => ({ host: lane.host, won: lane.won, bytes: lane.bytes, mbps: lane.busyMs > 0 ? lane.bytes * 8 / lane.busyMs / 1000 : null, retired: lane.retired, errors: lane.errors })) };
 }
-// Hedged read: one Range from the primary host. When the read runs clearly slower than this host usually does (no finish
-// by hedgeFactor × expectedMs, or a projected finish past that once half of expectedMs has passed), the backup host is
-// asked for the bytes the primary has not delivered yet, and the first to finish them wins. A primary error hedges at
-// once. In real use the loser is cancelled; here a losing primary keeps reading to the end, so the same Range also gives
-// the primary-alone time and a byte comparison of the remainder. expectedMs null never hedges. Only host names leave the page.
 async function measureHedgeInBrowser({ primary, backup, offset, bytes, timeoutMs, expectedMs, hedgeFactor, checkMs = 100 }) {
   const hex = buffer => [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, '0')).join('');
   const started = performance.now(), now = () => performance.now() - started;
@@ -400,7 +373,6 @@ async function measureHedgeInBrowser({ primary, backup, offset, bytes, timeoutMs
     const all = winner === 'primary' ? main.data : new Uint8Array(bytes);
     if (winner === 'backup') { all.set(main.data.subarray(0, side.cut)); all.set(side.data, side.cut); }
     sha256 = hex(await crypto.subtle.digest('SHA-256', all));
-    // A backup win is checked against the same bytes from the primary when the primary also finished.
     if (winner === 'backup' && main.doneMs !== null) same = sha256 === hex(await crypto.subtle.digest('SHA-256', main.data));
   }
   const out = item => item && { host: item.host, from: item.start - offset, size: item.size, status: item.status, ttfbMs: item.ttfbMs,
@@ -414,8 +386,6 @@ function splitParts(source, armHosts, offset, bytes) {
   return armHosts.map((host, index) => ({ url: addressForHost(source, host), offset: offset + index * size,
     bytes: index === armHosts.length - 1 ? bytes - index * size : size }));
 }
-// Each round reads one random Range per arm with each host as the primary in turn. expectedMs is the median whole-Range
-// time this primary host had so far in the run (warm-up reads included), so "slow" means slow for that host.
 async function runHedge(page, source, totalBytes) {
   const [a, b] = hosts, arms = [{ name: `hedge:${a}>${b}`, primary: a, backup: b }, { name: `hedge:${b}>${a}`, primary: b, backup: a }];
   const history = new Map(hosts.map(host => [host, []])), mbps = ms => Number.isFinite(ms) && ms > 0 ? armBytes * 8 / ms / 1000 : null;
@@ -450,8 +420,6 @@ async function runHedge(page, source, totalBytes) {
         backup: result.backup && (result.backup.error || Math.round(result.backup.doneMs)), same: result.same }));
     }
   }
-  // Paired per read: the primary-alone time and the hedged time for the same Range. A primary that never finished counts
-  // as slower than any finished read.
   const summarize = rows => {
     const alone = rows.map(row => row.primaryMbps ?? 0), hedgedRates = rows.map(row => row.mbps ?? 0), fired = rows.filter(row => row.backup);
     const low = values => values.length ? Math.min(...values) : null, below = values => playMbps ? values.filter(value => value < playMbps).length : null;
@@ -502,8 +470,6 @@ async function runParallel(page, source, totalBytes) {
         continue;
       }
       const result = await run(splitParts(source, arm.hosts, at(), armBytes)), ok = result.parts.every(part => part.ok);
-      // aggregateMbps: each part's own rate while the others ran, summed. A scheduler that sizes the parts to each
-      // host's speed approaches it; an equal split is held back by its slowest part. Derived, not measured.
       const aggregateMbps = ok && result.parts.length > 1 ? result.parts.reduce((sum, part) => sum + part.bytes * 8 / part.doneMs / 1000, 0) : null;
       const sample = { arm: arm.name, round: round + 1, ok, wallMs: result.wallMs, mbps: ok ? armBytes * 8 / result.wallMs / 1000 : null, aggregateMbps,
         parts: result.parts.map(part => ({ host: part.host, bytes: part.bytes, ttfbMs: part.ttfbMs, doneMs: part.doneMs, status: part.status, error: part.error })),
@@ -537,9 +503,8 @@ function summarize() {
   report.summary.sort((a, b) => b.verifiedRounds - a.verifiedRounds || (b.minMbps || 0) - (a.minMbps || 0));
   report.recommendations = report.summary.filter(row => row.verifiedRounds === rounds).map(row => ({ host: row.host,
     minMbps: row.minMbps, medianMbps: row.medianMbps, basis: 'Every round returned the same complete range bytes as the original signed source.' }));
-  report.receivedBytes = (report.lengthDiscovery?.receivedBytes || 0) + (report.reference?.receivedBytes || 0) + report.samples.reduce((sum, sample) => sum + sample.receivedBytes, 0);
 }
-module.exports = { measureInBrowser, measureParallelInBrowser, measureAdaptiveInBrowser, measureHedgeInBrowser, randomOffset };
+module.exports = { measureInBrowser, randomOffset };
 if (require.main === module) (async () => {
   let browser;
   try {
@@ -561,24 +526,18 @@ if (require.main === module) (async () => {
     const source = await acquire(page);
     console.log(JSON.stringify({ source: report.source.host, width: report.source.width, height: report.source.height,
       codec: report.source.codecs, bandwidth: report.source.bandwidth, hosts, plannedBytes, authentication: report.authentication.status }));
+    let totalBytes = report.source.observedTotalBytes;
+    if (totalBytes === null && (parallel || offsetMode === 'random')) {
+      report.lengthDiscovery = { host: report.source.host, ...await page.evaluate(measureInBrowser, { url: source, offset: 0, maxBytes: 1, timeoutMs }) };
+      if (!report.lengthDiscovery.ok) throw Object.assign(Error(), { measurementReason: 'native-resource-length-unavailable' });
+      totalBytes = Number(/^bytes \d+-\d+\/(\d+)$/.exec(report.lengthDiscovery.contentRange)[1]);
+    }
     if (parallel) {
-      let totalBytes = report.source.observedTotalBytes;
-      if (totalBytes === null) {
-        report.lengthDiscovery = { host: report.source.host, ...await page.evaluate(measureInBrowser, { url: source, offset: 0, maxBytes: 1, timeoutMs }) };
-        if (!report.lengthDiscovery.ok) throw Object.assign(Error(), { measurementReason: 'native-resource-length-unavailable' });
-        totalBytes = Number(/^bytes \d+-\d+\/(\d+)$/.exec(report.lengthDiscovery.contentRange)[1]);
-      }
       if (totalBytes < armBytes * 4) throw Object.assign(Error(), { measurementReason: 'resource-too-small-for-parallel-arms' });
       await runParallel(page, source, totalBytes);
       report.status = 'complete'; return;
     }
     if (offsetMode === 'random') {
-      let totalBytes = report.source.observedTotalBytes;
-      if (totalBytes === null) {
-        report.lengthDiscovery = { host: report.source.host, ...await page.evaluate(measureInBrowser, { url: source, offset: 0, maxBytes: 1, timeoutMs }) };
-        if (!report.lengthDiscovery.ok) throw Object.assign(Error(), { measurementReason: 'native-resource-length-unavailable' });
-        totalBytes = Number(/^bytes \d+-\d+\/(\d+)$/.exec(report.lengthDiscovery.contentRange)[1]);
-      }
       offset = randomOffset(totalBytes, maxBytes);
       report.method.offset = offset; report.method.totalBytes = totalBytes;
       report.method.range = `bytes=${offset}-${Math.min(totalBytes, offset + maxBytes) - 1}`;
@@ -598,7 +557,6 @@ if (require.main === module) (async () => {
     }
     summarize(); report.status = 'complete';
   } catch (error) {
-    // Browser errors can include a signed request URL. Keep their type only.
     report.status = 'blocked'; report.failure = { name: error.name, reason: error.measurementReason || null,
       stage: report.source ? 'measurement' : 'playinfo-acquisition' };
     process.exitCode = 2;

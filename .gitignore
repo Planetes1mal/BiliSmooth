@@ -1,19 +1,15 @@
-# Local working files, agent instructions and skills
 /local/
 /AGENTS.md
 /.claude/
 
-# Dependencies and the generated extension
 /node_modules/
 /dist/
 
-# Local credentials and environment overrides
 .env
 .env.*
 !.env.example
 *.local
 
-# Editor and operating-system files
 .DS_Store
 Thumbs.db
 Desktop.ini

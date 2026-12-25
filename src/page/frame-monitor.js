@@ -1,5 +1,3 @@
-// Counts compositor submissions to tell healthy, frozen and unknown picture states apart.
-// It does not inspect video pixels or infer a CDN failure.
 const BASE_FREEZE_MS = 2000, MAX_SAMPLE_GAP_MS = 5000;
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 
@@ -28,7 +26,6 @@ export function create() {
   }
   function intervalMs() {
     const nominal = nominalFps ? 1000 / (nominalFps * playbackRate) : 0;
-    // A stalled renderer must not turn a known 60 fps video into an inferred 0.5 fps video.
     return nominal || observedIntervalMs || 0;
   }
   function thresholdMs() { return Math.max(BASE_FREEZE_MS, intervalMs() * 3 + 250); }
@@ -50,14 +47,12 @@ export function create() {
     if (nextCount === count) return;
     const deltaFrames = nextCount - count, elapsed = now - lastFrameAt;
     const mediaElapsed = nextMediaTime !== null && mediaTime !== null ? nextMediaTime - mediaTime : null;
-    // The counter can jump when JS missed callbacks; do not mistake that for a low-frame-rate stream.
     const measuredInterval = mediaElapsed !== null && mediaElapsed > 0 ? mediaElapsed * 1000 / deltaFrames / playbackRate :
       elapsed > 0 ? elapsed / deltaFrames : null;
     if (!frozen && (!established || elapsed < thresholdMs()) && measuredInterval !== null && measuredInterval > 0 && measuredInterval <= 60000) {
       observedIntervalMs = observedIntervalMs === null ? measuredInterval : observedIntervalMs * 0.7 + measuredInterval * 0.3;
     }
     const inWindow = elapsed > 0 && elapsed <= recoveryWindowMs();
-    // Separate observations are required even if one callback reports hundreds of frames.
     consecutive = inWindow ? consecutive + 1 : 1;
     established = true;
     count = nextCount; mediaTime = nextMediaTime; lastFrameAt = now;
@@ -74,7 +69,6 @@ export function create() {
   function qualityFrames(quality) {
     if (!quality || !finite(quality.totalVideoFrames) || !finite(quality.droppedVideoFrames) ||
       quality.totalVideoFrames < 0 || quality.droppedVideoFrames < 0 || quality.droppedVideoFrames > quality.totalVideoFrames) return null;
-    // totalVideoFrames includes dropped frames; decoded/dropped growth alone is not presentation progress.
     const value = quality.totalVideoFrames - quality.droppedVideoFrames;
     return Number.isInteger(value) ? value : null;
   }
@@ -102,7 +96,6 @@ export function create() {
       } else if (delta > 0.01 && elapsed > 0) movedAt = now;
     }
     clock = { now, playhead: input.playhead, rate: playbackRate };
-    // Once compositor callbacks are available, decode-quality counters cannot overrule their absence.
     if (source !== 'rvfc') {
       const next = qualityFrames(input.quality);
       if (next !== null) noteFrame(now, next, null, 'quality');
@@ -118,8 +111,5 @@ export function create() {
     if (age >= thresholdMs()) return result('unknown', now, 'clock-not-advancing');
     return result(consecutive >= 2 ? 'healthy' : 'unknown', now);
   }
-  return { reset, frame, sample };
+  return { reset, frame, sample, steady: () => consecutive >= 2 };
 }
-export const constants = Object.freeze({ BASE_FREEZE_MS, MAX_SAMPLE_GAP_MS });
-const frameMonitor = Object.freeze({ create, constants });
-export default frameMonitor;

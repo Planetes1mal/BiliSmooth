@@ -1,5 +1,3 @@
-// Native MV3 lifecycle coverage. Never replaces video clocks, readiness, ranges,
-// compositor callbacks or visibility properties with simulated getters.
 'use strict';
 const fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
 const { chromium } = require('playwright');
@@ -118,8 +116,7 @@ async function qualityFixture(context) {
     const extensionId = hash(publicKey).slice(0, 32).replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
     await fs.writeFile(path.join(extension, 'manifest.json'), JSON.stringify({ ...manifest, key: publicKey.toString('base64') }));
     const mediaDirectory = path.join(tools, 'av-recovery-fixture');
-    try { await fs.access(path.join(mediaDirectory, 'metadata.json')); }
-    catch { execFileSync(process.execPath, [path.join(__dirname, 'media-fixture.cjs')], { timeout: 60000 }); }
+    execFileSync(process.execPath, [path.join(__dirname, 'media-fixture.cjs')], { timeout: 60000 });
     const metadata = JSON.parse(await fs.readFile(path.join(mediaDirectory, 'metadata.json'), 'utf8'));
     const video = await fs.readFile(path.join(mediaDirectory, 'video.webm')), audio = await fs.readFile(path.join(mediaDirectory, 'audio.webm'));
     if (hash(video) !== metadata.videoSha256 || hash(audio) !== metadata.audioSha256) throw Error('Native fixture checksum mismatch');
@@ -191,8 +188,7 @@ async function qualityFixture(context) {
     check('returning from the full dashboard preserves routing and healthy real frames', foreground.session.config.pcdnHost === B && foreground.session.status === 'smooth', foreground);
     await dashboard.close();
 
-    await page.evaluate(() => BiliSmoothRuntime.setConfig({ selection: 'auto', mode: 'bad-only' }));
-    // "Reset network records" starts no probe: a non-Range media request after the reset would be one.
+    await page.evaluate(() => BiliSmoothRuntime.setConfig({ selection: 'auto' }));
     const beforeReset = network.length; await page.evaluate(() => BiliSmoothRuntime.resetNetwork()); await delay(600);
     const probes = network.slice(beforeReset).filter(row => !row.range);
     delayMedia = true; await page.evaluate(() => { lifecycle.pending = lifecycle.play('network', { transport: 'fetch' }); });

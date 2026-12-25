@@ -1,6 +1,3 @@
-// Local fixture for the dashboard's layout and controls: the built page (dist/extension/control) with a
-// stubbed chrome API and deterministic telemetry. Screenshots of every page in light/Chinese and
-// dark/English at 1280×800, plus layout checks at 900 px. This is not playback evidence.
 'use strict';
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -15,11 +12,10 @@ const PAGES = ['overview', 'routes', 'settings', 'logs'];
 const HOSTS = ['upos-sz-mirrorcosov', 'upos-sz-mirroraliov', 'upos-sz-mirrorhwov', 'upos-sz-mirrorali', 'upos-tf-all-hw', 'upos-sz-mirrorhw',
   'upos-sz-mirrorcos', 'upos-tf-all-tx', 'upos-sz-mirrorhwb'].map(name => name + '.bilivideo.com');
 
-// Runs in the page before the dashboard: a chrome API that answers like the content script and background.
 function installStub({ version, hosts, scenario, config }) {
   const clone = value => JSON.parse(JSON.stringify(value));
   const [cos, ali, hw] = hosts;
-  const fixture = window.fixture = { scenario, config: { ...config }, calls: [], listeners: [], motion: true,
+  const fixture = { config: { ...config },
     tabs: scenario === 'disconnected' ? [] : [
       { id: 41, windowId: 1, active: false, title: '本地样例视频 · BV1fixture', url: 'https://www.bilibili.com/video/BV1fixture/' },
       { id: 42, windowId: 1, active: true, title: '第二个视频', url: 'https://www.bilibili.com/video/BV2fixture/' }] };
@@ -34,7 +30,7 @@ function installStub({ version, hosts, scenario, config }) {
       media: { present: true, playback: 'playing', width: 1920, height: 1080, fps: 30, currentTime: 93, duration: 480, frameHealth: { state: 'healthy', ageMs: 16, thresholdMs: 3000 } },
       rate: 1, buffer: 38.4, bufferWallSeconds: 38.4, actualHost: cos, requestedHost: cos, targetHost: cos,
       lastMbps: speedSamples.at(-1).mbps, speedObservedAt: now, lastTransferAt: now,
-      delivery: { status: 'current-fastest', nativeHost: hw, activeHost: cos, nextTestAt: 0, canTest: true, comparedHosts: 3 },
+      delivery: { status: 'current-fastest', nativeHost: hw, activeHost: cos, nextTestAt: 0, switchLimitReached: false, canTest: true, comparedHosts: 3 },
       allowedHosts: hosts, startup: { phase: 'stable', playinfoToFirstFrameMs: 1420, firstFrameEvidence: 'rvfc' },
       counters: { stalls: 2, frameStalls: 1, recoveries: 1, switches: 1, totalStallMs: 8700 }, recoveryAttempts: 2,
       session: { cid: 1, requiredBps: 12e6, switchCount: 1,
@@ -57,29 +53,24 @@ function installStub({ version, hosts, scenario, config }) {
   }
   const noop = { addListener() {} };
   window.chrome = {
-    runtime: { id: 'fixture', getManifest: () => ({ version }), onMessage: { addListener: fn => fixture.listeners.push(fn) },
-      async sendMessage(message) {
-        fixture.calls.push(clone(message));
-        if (message.action === 'patch') Object.assign(fixture.config, message.patch);
+    runtime: { id: 'fixture', getManifest: () => ({ version }), onMessage: noop,
+      async sendMessage() {
         return { ok: true, result: clone(fixture.config) };
       } },
     tabs: {
       async query() { return clone(fixture.tabs); },
-      async sendMessage(tabId, message) {
-        fixture.calls.push({ tabId, ...clone(message) });
-        if (message.action === 'config') Object.assign(fixture.config, message.patch);
-        if (message.action === 'applyRoute') Object.assign(fixture.config, { enabled: true, selection: 'fixed', pcdnHost: message.patch.host });
+      async sendMessage() {
         return { ok: true, result: state() };
       },
       async update(id) { return { id, windowId: 1 }; }, async reload() {}, async getCurrent() { return { id: 99 }; },
       onRemoved: noop, onUpdated: noop, onCreated: noop },
     windows: { async update() {} },
-    storage: { local: { async get() { return { bilismoothMotion: fixture.motion }; }, async set(value) { fixture.calls.push({ storage: value }); } }, onChanged: noop }
+    storage: { local: { async get() { return { bilismoothMotion: true }; }, async set() {} }, onChanged: noop }
   };
 }
 
 async function open(browser, { scenario = 'live', theme = 'light', lang = 'zh', width = 1280, height = 800, page: name = 'overview' }, errors, external) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce', acceptDownloads: true });
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce' });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) { external.push(url.href); return route.abort(); }
@@ -88,8 +79,8 @@ async function open(browser, { scenario = 'live', theme = 'light', lang = 'zh', 
     const type = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png' }[path.extname(file)];
     try { return route.fulfill({ body: await fs.readFile(file), contentType: type || 'application/octet-stream' }); } catch { return route.fulfill({ status: 404, body: '' }); }
   });
-  const config = { enabled: true, selection: 'auto', mode: 'bad-only', pcdnHost: HOSTS[0], mcdnStrategy: 'proxy-all', portHeuristic: true, stallRecovery: true,
-    rewriteAkamai: false, p2pGuard: false, lang, accent: 'blue', theme, floatingEntryType: 'icon' };
+  const config = { enabled: true, selection: 'auto', pcdnHost: HOSTS[0], mcdnStrategy: 'proxy-all', portHeuristic: true, stallRecovery: true,
+    p2pGuard: false, lang, accent: 'blue', theme, floatingEntryType: 'icon' };
   await context.addInitScript(installStub, { version, hosts: HOSTS, scenario, config });
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));

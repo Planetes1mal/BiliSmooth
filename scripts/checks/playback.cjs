@@ -1,11 +1,10 @@
-// Observe the installed candidate on the actual website in a disposable profile.
-// No response interception, network throttling or synthetic playback properties.
 'use strict';
-const fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
+const fs = require('node:fs/promises'), path = require('node:path');
 const { chromium } = require('playwright');
 const { createEvidenceOutput, assertBuildMatches, redactReportUrls } = require('../lib/evidence.cjs');
-const { observe, snapshot, summarize } = require('../lib/playback-observer.cjs');
+const { observe, snapshot, summarize, recordDash, decodedVideoTracks } = require('../lib/playback-observer.cjs');
 const { requireLoginCookies, checkLogin } = require('../lib/login.cjs');
+const { ownSignals, guardProfile } = require('../lib/signed-in-profile.cjs');
 const local = require('../lib/local.cjs');
 const settings = require('../../src/core/settings.js');
 const root = path.resolve(__dirname, '../..');
@@ -25,7 +24,6 @@ if (target.origin !== 'https://www.bilibili.com' || target.username || target.pa
 target.hash = '';
 const url = target.href;
 const evidence = createEvidenceOutput({ root, suite: 'playback' });
-const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { version: expectedVersion, startedAt: new Date().toISOString(), url,
   requestedConditions: { quality: requestedQuality, rate: requestedRate, minimumObservedMs: 5000,
@@ -39,18 +37,6 @@ const report = { version: expectedVersion, startedAt: new Date().toISOString(), 
   comparison: compare ? { order: ['disabled-control', 'enabled-candidate'],
     caveat: 'Short sequential observations use separate fresh profiles after same-origin settings preparation on the same video URL. CDN allocation, network conditions, quality and codecs may differ. Differences do not establish a causal speed benefit; disabled-control still loads the extension with optimization disabled.' } : null,
   runs: [], phases: [], errors: [], mediaProperties: [], mediaErrors: [], requests: [] };
-function recordDash(phase, payload) {
-  const data = payload?.data || payload?.result || payload;
-  if (!data?.dash?.video) return;
-  phase.playinfoQuality = data.quality;
-  for (const video of data.dash.video) {
-    const urls = [video.baseUrl, video.base_url, ...(video.backupUrl || video.backup_url || [])].filter(Boolean);
-    const paths = [...new Set(urls.map(value => { try { return new URL(value).pathname; } catch { return null; } }).filter(Boolean))];
-    const entry = { quality: video.id, width: video.width, height: video.height, bandwidthBps: video.bandwidth,
-      codecs: video.codecs, frameRate: video.frameRate || video.frame_rate, paths };
-    if (!phase.dashRepresentations.some(row => JSON.stringify(row) === JSON.stringify(entry))) phase.dashRepresentations.push(entry);
-  }
-}
 async function selectQuality(page) {
   if (requestedQuality === 'auto') return { requested: 'auto', action: 'site-default' };
   const result = { requested: '4k', action: 'native-quality-menu' };
@@ -80,8 +66,6 @@ async function selectQuality(page) {
     if (await option.getAttribute('aria-disabled') === 'true' || /disabled|locked/i.test(await option.getAttribute('class') || ''))
       return { ...result, unavailable: true, reason: '4k-option-locked' };
     await option.click({ timeout: 3000 });
-    // Use the site's own quality action. A login/VIP gate is an unavailable
-    // condition, not permission to alter a manifest or unlock a media URL.
     const gate = page.getByText(/扫码登录|密码登录|登录后.*(?:4K|高清)|开通大会员.*(?:4K|观看)/).first();
     if (await gate.isVisible()) return { ...result, unavailable: true, reason: 'account-or-membership-required' };
     return { ...result, clicked: true };
@@ -137,17 +121,20 @@ async function observeVariant(directory, extension, variant, authState) {
   const run = { ...variant, startedAt: new Date().toISOString() }; report.runs.push(run);
   const args = ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--disable-background-networking',
     `--disable-extensions-except=${extension}`, `--load-extension=${extension}`];
-  let context, currentPhase;
+  const profile = path.join(directory, variant.name);
+  let context, currentPhase, closing;
+  const removeProfile = authState && guardProfile(profile, signal => {
+    run.interrupted ||= signal; closing ||= context?.close().catch(() => {});
+  });
   try {
-    context = await chromium.launchPersistentContext(path.join(directory, variant.name), { channel: 'chromium', headless: !headed,
-      viewport: { width: 1440, height: 1000 }, args });
+    context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: !headed,
+      viewport: { width: 1440, height: 1000 }, args, ...(authState && ownSignals) });
+    if (run.interrupted) throw Error('Interrupted during browser launch');
     if (authState) await context.addCookies(authState.cookies);
     report.browserVersion = context.browser()?.version();
     let worker;
     try { worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker', { timeout: 15000 }); }
     catch (error) { run.candidateError = 'Candidate service worker did not load'; throw error; }
-    // Seed both settings authorities before the first video request. MAIN reads
-    // its same-origin startup cache synchronously, ahead of the storage bridge.
     run.extension = await worker.evaluate(async enabled => {
       const config = BiliSmoothSettings.normalize({ enabled });
       await BiliSmoothSettingsMigration.write(chrome.storage.local, config);
@@ -211,11 +198,8 @@ async function observeVariant(directory, extension, variant, authState) {
         if (phaseName === 'refresh') await page.reload({ waitUntil: 'domcontentloaded', timeout: 25000 });
         else await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
       } catch (error) { phase.navigationError = String(error); }
-      // Bilibili may automatically replace its first transient response with the
-      // normal video page. Classify the final accessible state, not an iframe or
-      // the status of that initial navigation while the real player is loading.
       try { await page.waitForFunction(() => !!document.querySelector('video'), undefined, { timeout: 20000 }); }
-      catch (_) { /* Missing player is retained as evidence below. */ }
+      catch (_) {}
       if (!authenticatedRun) phase.title = await page.title();
       const landed = new URL(page.url());
       phase.finalUrl = landed.origin + landed.pathname;
@@ -231,8 +215,6 @@ async function observeVariant(directory, extension, variant, authState) {
       }
       recordDash(phase, await page.evaluate(() => window.__playinfo__ || null));
       phase.qualitySelection = await selectQuality(page);
-      // Keep a short lower-resolution observation when a known gate prevents
-      // 4K, then skip a redundant refresh of the same unavailable condition.
       phase.plannedSeconds = phase.qualitySelection.unavailable ? Math.min(15, phaseSeconds) : phaseSeconds;
       const start = Date.now();
       let playbackAttempts = 0;
@@ -241,16 +223,9 @@ async function observeVariant(directory, extension, variant, authState) {
         if (playbackAttempts < 2 && sample.media && sample.media.readyState >= 1 &&
             (!playbackAttempts || Math.abs(sample.media.rate - requestedRate) >= 0.01)) {
           playbackAttempts++; phase.playActionAt ??= sample.at;
-          // play() is idempotent; a toggle button races the site's own autoplay
-          // between a paused-state read and the click, accidentally pausing it.
-          // Use native play/rate setters; allow one reapplication if a quality
-          // switch replaces the media element or restores the site's rate.
           try { await page.evaluate(({ rate, resetPosition }) => { const v = [...document.querySelectorAll('video')].sort((a,b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0];
             v.muted = true; v.playbackRate = rate;
-            // Signed-in Bilibili restores server-side viewing history even in a
-            // fresh profile. Compare the same opening segment in every phase.
             if (resetPosition) v.currentTime = 0;
-            window.__biliObservation.playRequestAt = performance.now();
             v.play().catch(error => window.__biliObservation.events.push({ event: 'harness-play-rejected', message: String(error), at: performance.now() })); },
               { rate: requestedRate, resetPosition: authenticatedRun && playbackAttempts === 1 });
             if (authenticatedRun && playbackAttempts === 1) {
@@ -274,11 +249,7 @@ async function observeVariant(directory, extension, variant, authState) {
       phase.summary.selectedDashRepresentations = phase.dashRepresentations.filter(row =>
         phase.summary.dimensions.includes(`${row.width}x${row.height}`) && mediaRequests.some(request => row.paths.includes(request.path)));
       phase.summary.dashEvidenceDefinition = 'Representations matched by successful media request pathname and decoded dimensions. bandwidthBps is manifest bitrate, not measured throughput; unknown metadata stays unknown.';
-      phase.summary.decodedVideoTracks = report.mediaProperties.filter(event => event.variant === variant.name && event.phase === phaseName)
-        .flatMap(event => event.properties.filter(property => property.name === 'kVideoTracks').flatMap(property => {
-          try { return JSON.parse(property.value).map(track => ({ codec: track.codec, codedSize: track['coded size'], naturalSize: track['natural size'] })); }
-          catch { return []; }
-        }));
+      phase.summary.decodedVideoTracks = decodedVideoTracks(report.mediaProperties.filter(event => event.variant === variant.name && event.phase === phaseName));
       phase.requestedConditions = checkRequestedConditions(phase);
       const scheduler = phase.samples.at(-1)?.scheduler;
       phase.candidateCheck = { expectedVersion, expectedEnabled: variant.enabled, loaded: !!scheduler?.candidate,
@@ -305,9 +276,10 @@ async function observeVariant(directory, extension, variant, authState) {
     }
   } catch (error) { run.fatal = error.stack || String(error); }
   finally {
-    if (context) await context.close();
+    if (context) await (closing || context.close());
+    if (removeProfile) run.profileRemoved = await removeProfile();
     run.finishedAt = new Date().toISOString();
-    run.status = run.blocker ? 'blocked' : run.candidateError ? 'failed-candidate' : run.fatal ? 'failed-harness'
+    run.status = run.interrupted ? 'failed-harness' : run.blocker ? 'blocked' : run.candidateError ? 'failed-candidate' : run.fatal ? 'failed-harness'
       : combinedStatus(report.phases.filter(phase => phase.variant === variant.name).map(phase => phase.status));
     run.network = networkSummary(report.requests.filter(request => request.variant === variant.name));
   }
@@ -318,23 +290,21 @@ async function observeVariant(directory, extension, variant, authState) {
   report.workDirectory = path.relative(root, directory).replaceAll('\\', '/');
   const extension = path.join(directory, 'extension');
   try {
-    // The signed-in arm imports only the dev browser's bilibili.com cookies into its fresh profile.
     const authState = authenticatedRun ? { cookies: await requireLoginCookies() } : null;
     await fs.cp(path.join(root, 'dist/extension'), extension, { recursive: true });
     await assertBuildMatches(root, extension);
-    const manifest = JSON.parse(await fs.readFile(path.join(extension, 'manifest.json'), 'utf8'));
-    if (manifest.version !== expectedVersion) throw Error('Unexpected candidate version');
     report.build = JSON.parse(await fs.readFile(path.join(extension, 'BUILD.json'), 'utf8'));
-    report.runtimeFileSha256 = Object.fromEntries(await Promise.all(['playback.js','content.js','background.js'].map(async file => [file,hash(await fs.readFile(path.join(extension,file)))])));
-    for (const [file,sha] of Object.entries(report.runtimeFileSha256)) if (report.build.outputSha256[file] !== sha) throw Error('Candidate differs from build');
     const variants = compare ? [{ name: 'disabled-control', enabled: false }, { name: 'enabled-candidate', enabled: true }]
       : [{ name: 'enabled-candidate', enabled: true }];
-    for (const variant of variants) await observeVariant(directory, extension, variant, authState);
+    for (const variant of variants) {
+      await observeVariant(directory, extension, variant, authState);
+      if (report.runs.at(-1).interrupted) break;
+    }
   } catch (error) { report.fatal = error.stack || String(error); }
   report.finishedAt = new Date().toISOString();
   report.environment.authenticated = authenticatedRun && report.runs.length > 0 && report.runs.every(run => run.authentication?.verified === true);
   report.status = report.fatal ? 'failed-harness' : combinedStatus(report.runs.map(run => run.status));
-  report.exitCode = report.status === 'observed' ? 0 : report.status.startsWith('failed-') ? 1 : 2;
+  report.exitCode = report.runs.some(run => run.profileRemoved === false) ? 1 : report.status === 'observed' ? 0 : report.status.startsWith('failed-') ? 1 : 2;
   if (compare) report.comparison.results = report.phases.map(phase => ({ variant: phase.variant, phase: phase.name,
     status: phase.status, summary: phase.summary, qualities: [...new Set(phase.samples.map(sample => sample.quality).filter(Boolean))] }));
   const output = path.join(evidence, `playback-${expectedVersion}.json`);

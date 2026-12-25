@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const allowedPath = /^(?:manifest\.json|BUILD\.json|playback\.js|content\.js|background\.js|_locales\/(?:en|zh_CN)\/messages\.json|motion-runtime\.js|settings(?:-migration)?\.js|LICENSE|NOTICE\.md|README(?:\.en)?\.md|PRIVACY(?:\.en)?\.md|CHANGELOG\.md|RELEASE\.md|docs\/licenses\/bilibili-accelerator-MIT\.txt|icons\/(?:16|32|48|128)\.[a-f0-9]{12}\.png|control\/[a-zA-Z0-9_./-]+\.(?:html|css|js|svg|png|txt))$/;
@@ -16,9 +16,6 @@ async function listFiles(folder, prefix = '') {
   return result.sort();
 }
 
-// Standard ZIP deflate + CRC32, with paths relative to the extension root.
-const table = Array.from({ length: 256 }, (_, n) => { for (let bit = 0; bit < 8; bit++) n = n & 1 ? 0xedb88320 ^ n >>> 1 : n >>> 1; return n >>> 0; });
-const crc32 = bytes => { let crc = 0xffffffff; for (const byte of bytes) crc = table[(crc ^ byte) & 255] ^ crc >>> 8; return (crc ^ 0xffffffff) >>> 0; };
 function zipFiles(input) {
   const local = [], central = []; let offset = 0;
   for (const { name, bytes } of input) {
@@ -34,7 +31,6 @@ function zipFiles(input) {
   return Buffer.concat([...local, directoryBytes, end]);
 }
 
-// Packages dist/extension into local/build/BiliSmooth-<version>.zip with checksum and file list.
 export async function packageExtension(root) {
   const directory = path.join(root, 'dist/extension'), out = path.join(root, 'local/build');
   const manifest = JSON.parse(await readFile(path.join(directory, 'manifest.json'), 'utf8'));

@@ -1,6 +1,5 @@
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// CHANGELOG is the only source for the GitHub release body and packaged notes.
 export function extractReleaseNotes(changelog, version) {
   const headings = [...changelog.matchAll(/^## (.+)\r?$/gm)];
   const matching = headings.filter(row => new RegExp(`^${escape(version)} — (\\d{4}-\\d{2}-\\d{2})$`).test(row[1].trim()));

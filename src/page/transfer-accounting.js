@@ -1,6 +1,3 @@
-// Turns the kernel's request, progress and transfer events into the session's byte counters,
-// actual hosts, speed windows and startup milestones. Only the current media generation and
-// network epoch count.
 export function createTransferAccounting({ now, wallNow, catalog, speed, startup, log, hostOf, context }) {
   const requests = new Map();
   const counters = { switches: 0, bytes: 0, videoBytes: 0, audioBytes: 0 };
@@ -33,12 +30,11 @@ export function createTransferAccounting({ now, wallNow, catalog, speed, startup
     if (delta > 0) entry.lastByteAt = at;
     entry.previousBytes = bytes; entry.previousAt = at;
     if (event.type === 'transfer' && event.outcome !== 'response') {
-      entry.finished = true; entry.status = event.status;
+      entry.finished = true;
       log('transfer', { id: event.id, at: event.at, host: responseHost, responseHost, requestedHost: entry.host || hostOf(entry.url),
         transport: entry.transport, kind: entry.track?.kind, bytes, status: event.status, elapsedMs: event.elapsedMs,
         firstByteMs: event.firstByteMs, completedAt: event.completedAt, outcome: event.outcome });
     }
-    if (event.outcome === 'response') { entry.status = event.status; entry.headersReceived = true; }
   }
   function pending(mediaGeneration) {
     return [...requests.values()].filter(row => !row.finished && row.generation === mediaGeneration).slice(-16).map(row => ({

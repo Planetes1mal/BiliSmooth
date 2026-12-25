@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import fs from 'node:fs';
-import observer from '../../src/core/media-observer.js';
+import * as observer from '../../src/core/media-observer.js';
 import Delivery from '../../src/core/delivery-session.js';
-import throughput from '../../src/core/throughput.js';
+import * as throughput from '../../src/core/throughput.js';
 import { decide, beatsCurrent } from '../../src/core/delivery-policy.js';
 import load from '../support/kernel-harness.js';
 const url = (id, host = 'upos-sz-mirrorcosov.bilivideo.com') => `https://${host}/upgcxcode/1/${id}.m4s?deadline=123&sign=PRIVATE_${id}`;
@@ -35,7 +33,7 @@ test('Nested known containers support DASH, Dolby, FLAC and multiplexed durl wit
   const catalog = observer.create(); const container = { dash: { video: [video(1)], dolby: { audio: [{ id: 2, base_url: url(2) }] }, flac: { audio: { id: 3, baseUrl: url(3) } } }, durl: [{ order: 1, url: url('mux'), length: 12340, size: 5000000 }] };
   const payload = { data: { result: { data: { video_info: container } } }, unrelated: { dash: { video: [video(99)] } } };
   const tracks = catalog.collect(payload); assert.equal(tracks.length, 4); assert.equal(tracks.filter(t => t.kind === 'audio').length, 2);
-  assert.equal(catalog.get(url('mux')).duration, 12.34); assert.equal(catalog.get(url('mux')).bandwidth, 0); assert.equal(catalog.get(url(99)), null);
+  assert.equal(catalog.get(url('mux')).bandwidth, 0); assert.equal(catalog.get(url(99)), null);
   const cyclic = { data: payload }; cyclic.result = cyclic; assert.equal(catalog.collect(cyclic).length, 4);
 });
 
@@ -66,10 +64,9 @@ test('Invalid addresses and unknown numeric metadata do not become playback evid
   assert.equal(catalog.tracks().length, 1); const v = catalog.get(url(3)); assert.equal(v.width, 0); assert.equal(v.height, 0); assert.equal(v.fps, 0); assert.equal(v.bandwidth, 0);
 });
 
-test('The catalog keeps signatures only in memory, exposes no preparation or routing API, and clear removes aliases', () => {
-  const catalog = observer.create(); assert.deepEqual(Object.keys(catalog).sort(), ['activeAudio','activeVideo','clear','collect','get','request','tracks'].sort());
+test('The catalog keeps signatures only in memory and exposes no preparation or routing API', () => {
+  const catalog = observer.create(); assert.deepEqual(Object.keys(catalog).sort(), ['activeAudio','activeVideo','collect','get','request','tracks'].sort());
   catalog.collect({ dash: { video: [video(1)] } }); catalog.request(url(1)); assert.ok(catalog.get(url(1)).url.includes('PRIVATE_1')); assert.ok(!catalog.get(url(1)).resourceId.includes('PRIVATE'));
-  catalog.clear(); assert.equal(catalog.get(url(1)), null); assert.equal(catalog.activeVideo(), null); assert.equal(catalog.tracks().length, 0);
 });
 
 test('delivery sessions retain native signatures, derive only UPOS mirrors and remember requested video demand', () => {
@@ -104,7 +101,7 @@ test('delivery sessions retain native signatures, derive only UPOS mirrors and r
   delivery.request(videos[2].baseUrl); assert.equal(delivery.snapshot().requiredBps, 9000000);
   const h = load(); h.scope.__playinfo__ = h.scope.JSON.parse(before);
   for (const item of videos) h.xhr(item.baseUrl);
-  const session = h.state().session; h.api.destroy();
+  const session = h.state().session;
   assert.equal(session.requiredBps, 9000000);
   assert.ok(session.representations.every(rep => rep.issuedHosts.length === (rep.kind === 'audio' ? 1 : 2)));
   assert.doesNotMatch(JSON.stringify(session), /https?:|private|sign=/);
@@ -175,7 +172,6 @@ test('COSOV hanging, slow and repeated-timeout shapes trigger only their measure
   const slow = { bytes, elapsedMs, goodputBps };
   const delayed = { ...base, loadedBytes: bytes, transferMs: elapsedMs - base.firstByteMs, goodputBps,
     remainingMs: (5874782 - bytes) * 8000 / goodputBps, bufferWallSeconds: 0.480092 };
-  // Recorded request values, with explicit decision-boundary variations of those shapes.
   const rows = [
     ['first-play D media-5 hangs without bytes', decide, [{ ...base, requestAgeMs: 2070, firstByteMs: null, bufferWallSeconds: 0 }], 'stuck'],
     ['the later zero-byte wait has buffered playback', decide, [{ ...base, requestAgeMs: 2050, firstByteMs: null, bufferWallSeconds: 9 }], null],

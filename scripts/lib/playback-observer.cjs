@@ -21,7 +21,7 @@ function observe() {
           ...(event === 'error' ? { code: video.error?.code, message: video.error?.message } : {}) }));
       }
       function frame(now, metadata) {
-        frames.frames++; frames.lastFrameAt = performance.now(); frames.lastFrameMediaTime = metadata.mediaTime;
+        frames.frames++; frames.lastFrameAt = performance.now();
         if (frames.firstFrameAt === null) frames.firstFrameAt = performance.now();
         if (state.firstPrimaryFrameAt === null && video === [...document.querySelectorAll('video')]
           .sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0]) {
@@ -65,4 +65,27 @@ function summarize(samples) {
     startClock: samples.find(s=>s.media)?.media.currentTime, endClock: samples.at(-1)?.media?.currentTime };
 }
 
-module.exports = { observe, snapshot, summarize };
+function mediaPath(raw) {
+  const url = new URL(raw);
+  const inner = url.hostname.startsWith('proxy-') && url.searchParams.get('url');
+  return inner ? new URL(inner).pathname : url.pathname;
+}
+function recordDash(run, payload) {
+  const data = payload?.data || payload?.result || payload;
+  if (!data?.dash && !data?.video_info?.dash) return;
+  const dash = data.dash || data.video_info.dash;
+  run.playinfoQuality = data.quality;
+  for (const kind of ['video', 'audio']) for (const representation of dash[kind] || []) {
+    const urls = [representation.baseUrl, representation.base_url, ...(representation.backupUrl || representation.backup_url || [])].filter(Boolean);
+    const paths = [...new Set(urls.map(url => { try { return mediaPath(url); } catch { return null; } }).filter(Boolean))];
+    const row = { kind, quality: representation.id, width: representation.width, height: representation.height,
+      bandwidthBps: representation.bandwidth, codec: representation.codecs, frameRate: representation.frameRate || representation.frame_rate, paths };
+    if (!run.dashRepresentations.some(existing => JSON.stringify(existing) === JSON.stringify(row))) run.dashRepresentations.push(row);
+  }
+}
+const decodedVideoTracks = events => events.flatMap(event => event.properties.filter(item => item.name === 'kVideoTracks').flatMap(item => {
+  try { return JSON.parse(item.value).map(track => ({ codec: track.codec, codedSize: track['coded size'], naturalSize: track['natural size'] })); }
+  catch { return []; }
+}));
+
+module.exports = { observe, snapshot, summarize, mediaPath, recordDash, decodedVideoTracks };

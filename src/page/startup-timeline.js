@@ -1,6 +1,3 @@
-// Milestones of one media startup: playinfo, first request, first byte, metadata, playing,
-// first presented frame and stable frames, with the phase the player is in. A new player or
-// emptied media starts a new timeline and archives the old one.
 export function createStartupTimeline({ now, wallNow }) {
   let sequence = 0, startup, times = {}, history = [], paused = false, playbackStarted = false, healthySince = null, sampledAt = null;
   function fresh(reason, mediaGeneration) {
@@ -25,14 +22,12 @@ export function createStartupTimeline({ now, wallNow }) {
     startup = fresh(reason, mediaGeneration); times = {}; paused = playbackStarted = false;
     healthySince = sampledAt = null;
   }
-  // True while media was requested but playback has not started and the user has not paused.
   function pending(player) {
     return startup.firstMediaRequestAt !== null && !playbackStarted && !paused && !player?.ended && !player?.error;
   }
   function observe(time, quality, { player, healthy, availability, frameSource }) {
     if (startup.firstPresentedFrameAt === null) startup.firstFrameEvidence = !player ? 'unknown' :
       typeof player.requestVideoFrameCallback === 'function' ? 'pending-rvfc' : 'unsupported';
-    // Quality counters can prove playback has begun, but cannot timestamp its first compositor submission.
     if (startup.loadedDataAt !== null && Number.isFinite(quality?.totalVideoFrames) && Number.isFinite(quality?.droppedVideoFrames) &&
       quality.droppedVideoFrames >= 0 && quality.totalVideoFrames > quality.droppedVideoFrames) playbackStarted = true;
     if (!healthy || sampledAt !== null && time - sampledAt > 1500) healthySince = null;
@@ -50,8 +45,6 @@ export function createStartupTimeline({ now, wallNow }) {
       paused = false; startup.pauseEvidence = 'none'; startup.playbackIntent = name + '-event'; mark('firstPlayIntentAt');
       if (name === 'playing') { mark('playingAt'); playbackStarted = true; }
     }
-    // A pause event is explicit evidence of pause(), not proof of which actor called it.
-    // paused=true alone also occurs while the initial media is still being prepared.
     if (name === 'pause') { paused = true; startup.pauseEvidence = 'pause-event'; startup.pauseAt = wallNow(); }
     if (name === 'loadedmetadata') mark('loadedMetadataAt');
     if (name === 'loadeddata') mark('loadedDataAt');

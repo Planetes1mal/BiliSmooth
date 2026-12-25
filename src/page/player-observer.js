@@ -1,14 +1,11 @@
-// Binds the page's main <video>, samples its state once per second and on player events, and
-// classifies playback (idle, buffering, playing, frozen, paused, seeking, ended, error) from the
-// element, the frame monitor and the page's availability notices. Drives the startup timeline,
-// stall episodes, speed meter and video metadata; never touches the network.
 import { create as createFrameMonitor } from './frame-monitor.js';
 
+const HEALTHY_FRAME_SAMPLE_MS = 250;
 const playerEvents = ['waiting', 'stalled', 'play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'loadedmetadata', 'loadeddata', 'ratechange', 'emptied', 'error'];
 
 export function createPlayerObserver({ scope, document, now, wallNow, catalog, startup, episodes, speed, meta, transfers, log, notify }) {
   const frames = createFrameMonitor();
-  let player = null, listeners = [], frameCallback = null, waiting = false, suspended = false;
+  let player = null, listeners = [], frameCallback = null, frameTimer = null, waiting = false, suspended = false;
   let lastPosition = null, lastMovedAt = now(), graceUntil = 0, mediaGeneration = 0;
   let current = { present: false, playback: 'idle', frameHealth: { state: 'unknown' } }, availability = null;
   let sampledAt = null, observedAt = 0;
@@ -24,7 +21,7 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
     return !player ? 0 : Number.isFinite(rate) && rate > 0 ? buffer / rate : null;
   }
   const active = () => !!player && !player.paused && !player.ended && !player.seeking && !document.hidden && !suspended;
-  function cancelFrames() { if (frameCallback !== null) { player?.cancelVideoFrameCallback?.(frameCallback); frameCallback = null; } }
+  function cancelFrames() { scope.clearTimeout(frameTimer); if (frameCallback !== null) { player?.cancelVideoFrameCallback?.(frameCallback); frameCallback = null; } }
   function resetFrames() { cancelFrames(); frames.reset(now()); sampledAt = null; }
   function needsFrameCallback() {
     return active() || !!player && !player.ended && !player.error && !document.hidden && !suspended &&
@@ -32,16 +29,16 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
   }
   function measureFrames() {
     if (!needsFrameCallback() || frameCallback !== null || !player.requestVideoFrameCallback) return;
+    scope.clearTimeout(frameTimer);
     const video = player, generation = mediaGeneration;
     frameCallback = video.requestVideoFrameCallback((at, metadata) => {
       if (player !== video || generation !== mediaGeneration) return;
       frameCallback = null;
       if (!needsFrameCallback()) return;
       if (Number.isFinite(at) && Number.isInteger(metadata?.presentedFrames) && metadata.presentedFrames > 0 && Number.isFinite(metadata.mediaTime)) startup.presentedFrame();
-      // rVFC's rendering-step timestamp can precede a sample that ran before this queued callback.
-      // Feed one observation clock to the frame monitor; otherwise a ~1 ms apparent rewind destroys a baseline.
       if (active()) frames.frame({ now: now(), presentedFrames: metadata?.presentedFrames, mediaTime: metadata?.mediaTime });
-      measureFrames();
+      if (frames.steady()) frameTimer = scope.setTimeout(measureFrames, HEALTHY_FRAME_SAMPLE_MS);
+      else measureFrames();
     });
   }
   function choosePlayer() {
@@ -49,16 +46,14 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
       const rect = video.getBoundingClientRect?.(), area = rect ? rect.width * rect.height : video.videoWidth * video.videoHeight;
       return (video.closest?.('.bpx-player-container,.bilibili-player,#bilibili-player') ? 1e10 : 0) + (area > 0 ? 1e8 : 0) + (!video.paused ? 1e7 : 0) + (area || 0);
     };
-    return [...document.querySelectorAll('video')].filter(video => video.isConnected !== false).sort((a, b) => weight(b) - weight(a))[0] || null;
+    return [...document.querySelectorAll('video')].sort((a, b) => weight(b) - weight(a))[0] || null;
   }
-  // A new generation: the media source of the current video changed or a new player took over.
   function newGeneration(reason) {
     mediaGeneration++; speed.reset(); startup.reset(reason, mediaGeneration);
     catalog.activeVideo(null); catalog.activeAudio(null); transfers.resetHosts();
   }
   function unbind() { resetFrames(); for (const [name, fn] of listeners) player?.removeEventListener(name, fn); listeners = []; }
   function onPlayerEvent(name) {
-    // The kernel already records its own waiting/stalled/playing events.
     if (!['waiting', 'stalled', 'playing'].includes(name)) log('player-event', {
       source: name, playhead: player.currentTime, rate: player.playbackRate, readyState: player.readyState,
       paused: player.paused, seeking: player.seeking, ended: player.ended, hidden: document.hidden });
@@ -85,7 +80,6 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
       player.addEventListener(name, fn, { passive: true }); listeners.push([name, fn]);
     }
   }
-  // Region locks, paid-only videos and removed videos are read from the page, never requested.
   function readAvailability() {
     const block = document.getElementById?.('big-block-panel'), bounds = block?.getBoundingClientRect();
     if (bounds?.width > 0 && bounds.height > 0 && /所在的地区无法观看|限定中国大陆地区播放/.test(block.textContent || '')) return { reason: 'region' };
@@ -112,7 +106,6 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
     if (waiting && active() && player.readyState >= 3 && health.state === 'healthy' && time - lastMovedAt <= 1500) {
       waiting = false; log('waiting-cleared', { reason: 'frames-and-clock-advancing', readyState: player.readyState, playhead: player.currentTime });
     }
-    // Resuming a saved position before the first frame is a media wait, not a user seek.
     const startupSeek = player?.seeking && !startup.playbackStarted() && !startup.paused();
     let playback = availability ? 'error' : !player || player.error || !player.readyState ? 'idle' : player.ended ? 'ended' : startupSeek ? 'buffering' : player.seeking ? 'seeking' : player.paused ? 'paused' : waiting || player.readyState < 3 ? 'buffering' : 'playing';
     if (playback === 'playing' && active() && (health.state === 'frozen' || health.source && health.reason === 'clock-not-advancing' && health.ageMs >= health.thresholdMs && time - lastMovedAt >= 2000)) playback = 'frozen';
@@ -121,7 +114,7 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
       frameHealth: playback === 'frozen' ? { ...health, state: 'frozen' } : health, readyState: player?.readyState ?? null,
       networkState: player?.networkState ?? null, errorCode: player?.error?.code ?? null,
       totalVideoFrames: quality?.totalVideoFrames ?? null, droppedVideoFrames: quality?.droppedVideoFrames ?? null };
-    sampledAt = time; observedAt = wallNow(); meta.refresh(player, mediaGeneration);
+    sampledAt = time; observedAt = wallNow(); meta.refresh(player);
     startup.observe(time, quality, { player, healthy: active() && playback === 'playing' && current.frameHealth.state === 'healthy', availability, frameSource: current.frameHealth.source });
     speed.calculate(time, !!player && !suspended && scope.navigator?.onLine !== false);
     if (needsFrameCallback()) measureFrames(); else cancelFrames();
@@ -132,16 +125,14 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
   }
   function suspend() { suspended = true; speed.reset(); episodes.end('pagehide', hostsOf()); unbind(); }
   function resume() { suspended = false; player = null; refresh(); }
-  // The kernel reads this snapshot; no refresh, callbacks or network decisions happen here.
   function evidence() {
     bind();
-    // Recent stall starts (wall time) for the kernel's stall trigger; seeking and startup grace never start one.
     const stalls = [...episodes.episodes().slice(-12), episodes.active()].filter(Boolean)
       .map(episode => ({ at: episode.startedAt, kind: episode.kind, buffer: episode.buffer ?? null, host: episode.fromHost || null }));
-    return { player, sampledAt, frameHealth: { ...current.frameHealth }, playback: current.playback, buffer: bufferSeconds(),
+    return { player, sampledAt, buffer: bufferSeconds(),
       rate: player?.playbackRate || 1, mediaGeneration, startupPending: startup.pending(player), stalls };
   }
-  return { bind, refresh, observeEpisode, onVisibilityChange, suspend, resume, evidence, active, bufferSeconds, bufferWallSeconds,
+  return { bind, refresh, observeEpisode, onVisibilityChange, suspend, resume, evidence, bufferSeconds, bufferWallSeconds,
     player: () => player, current: () => current, availability: () => availability, generation: () => mediaGeneration,
-    suspended: () => suspended, sampledAt: () => sampledAt, observedAt: () => observedAt, inGrace: () => now() < graceUntil };
+    suspended: () => suspended, observedAt: () => observedAt };
 }

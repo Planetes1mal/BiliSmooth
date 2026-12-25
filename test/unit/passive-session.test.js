@@ -1,4 +1,3 @@
-// Unit observations only: simulated player state is never claimed as real playback evidence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import emitter from '../support/emitter.cjs';
@@ -9,7 +8,7 @@ const raw = `https://${A}/upgcxcode/1/video.m4s?sign=TOP_SECRET`, audio = `https
 const payload = { data: { dash: { video: [{ id: 120, baseUrl: raw, backupUrl: [], width: 3840, height: 2160, frame_rate: '60' }], audio: [{ id: 1, baseUrl: audio }] } } };
 function harness(options = {}) {
   let clock = 100000, serial = 0, emit, installedConfig, config, kernelOptions, calls = [], reloads = 0;
-  const kernelState = { delivery: { status: 'native', nativeHost: A, activeHost: null, nextTestAt: 0, canTest: false, comparedHosts: [] } };
+  const kernelState = { delivery: { status: 'native', nativeHost: A, activeHost: null, nextTestAt: 0, switchLimitReached: false, canTest: false, comparedHosts: [] } };
   const timers = new Map(), messages = [], store = new Map(Object.entries(options.storage || {}));
   const video = emitter({ paused: false, ended: false, seeking: false, currentTime: 1, readyState: 4, videoWidth: 3840, videoHeight: 2160,
     playbackRate: 2, buffered: { length: 1, start: () => 0, end: () => 30 }, getVideoPlaybackQuality: () => ({ totalVideoFrames: 0, droppedVideoFrames: 0 }), ...options.video });
@@ -28,18 +27,17 @@ function harness(options = {}) {
     postMessage: message => messages.push(JSON.parse(JSON.stringify(message))),
     setInterval: fn => { timers.set(++serial, { fn, interval: true }); return serial; }, clearInterval: id => timers.delete(id),
     setTimeout: (fn, delay) => { timers.set(++serial, { fn, at: clock + delay }); return serial; }, clearTimeout: id => timers.delete(id) });
-  // A fake kernel: the session's only decision maker is replaced by a recorder of calls.
-  const createKernel = input => { kernelOptions = input; emit = input.onEvent; config = input.config; installedConfig = { ...config }; emit({ type: 'config', config });
-    return { setConfig(next) { calls.push('config'); config = next; emit({ type: 'config', config }); }, getState: () => kernelState,
+  const createKernel = input => { kernelOptions = input; emit = input.onEvent; config = input.config; installedConfig = { ...config };
+    return { setConfig(next) { calls.push('config'); config = next; }, getState: () => kernelState,
       getFlags: () => ({ needReload: !!kernelState.needReload, delivery: kernelState.delivery }),
       resetNetwork() { calls.push('reset'); }, retry() { calls.push('retry'); return true; }, rewriteUrl: value => value }; };
   const api = createSession({ scope, version: '2.8.3', createKernel });
   installControlBridge({ scope, runtime: api });
   const message = data => scope.emit('message', { source: scope, origin: scope.location.origin, data });
   return { scope, api, emit, calls, messages, store, video, document, installedConfig, kernelState, kernelOptions,
-    setPlayers(next) { players = next; },
+    setPlayers(next) { players = next; }, pendingFrames: () => callbacks.size,
     presentFrame(ms, metadata, callbackAt = null) { clock += ms; video.currentTime = metadata.mediaTime; const pending = [...callbacks.values()]; callbacks.clear(); for (const fn of pending) fn(callbackAt ?? clock, metadata); },
-    message, advance(ms) { clock += ms; for (const [id, timer] of [...timers]) { if (timer.interval) timer.fn(); else if (timer.at <= clock) { timers.delete(id); timer.fn(); } } }, reloads: () => reloads };
+    message, advance(ms, tick = true) { clock += ms; for (const [id, timer] of [...timers]) { if (timer.interval) { if (tick) timer.fn(); } else if (timer.at <= clock) { timers.delete(id); timer.fn(); } } }, reloads: () => reloads };
 }
 
 test('compact snapshot reads cached observations and delivery flags without constructing session records', () => {
@@ -134,9 +132,9 @@ test('late authoritative changes flag delivered manifests for refresh and preser
   assert.equal(state.config.enabled, false); assert.equal(state.config.theme, 'dark'); assert.equal(state.config.mcdnStrategy, 'proxy-v1');
   assert.ok(state.reloadReasons.includes('startup-config'));
 });
-test('fixed route preserves mode and exposes a storage acknowledgement', async () => {
-  const h = harness({ noPlayer: true }); h.message({ __bilismoothConfig: 'config', config: {} });
-  assert.equal(h.api.applyRoute(B), true); assert.equal(h.api.getConfig().selection, 'fixed'); assert.equal(h.api.getConfig().mode, 'bad-only');
+test('a fixed route turns routing on and exposes a storage acknowledgement', async () => {
+  const h = harness({ noPlayer: true }); h.message({ __bilismoothConfig: 'config', config: { enabled: false } });
+  assert.equal(h.api.applyRoute(B), true); assert.equal(h.api.getConfig().selection, 'fixed'); assert.equal(h.api.getConfig().enabled, true);
   assert.equal(h.api.applyRoute('attacker.example'), false);
   const message = h.messages.filter(row => row.id).at(-1);
   h.message({ __bilismoothConfig: 'saved', id: 'unrelated', ok: true }); assert.equal(h.reloads(), 0);
@@ -287,7 +285,7 @@ test('absence of an initial compositor baseline remains unknown and is not a fro
   assert.equal(h.api.getState().counters.frameStalls, 0);
 });
 test('control whitelist carries settings only after successful persistence', async () => {
-  const h = harness(); h.message({ __biliSmooth: 'request', id: 'advanced', action: 'config', patch: { mcdnStrategy: 'replace', p2pGuard: true, portHeuristic: false, rewriteAkamai: true, lang: 'en', accent: 'teal' } });
+  const h = harness(); h.message({ __biliSmooth: 'request', id: 'advanced', action: 'config', patch: { mcdnStrategy: 'replace', p2pGuard: true, portHeuristic: false, lang: 'en', accent: 'teal' } });
   assert.equal(h.messages.some(row => row.id === 'advanced'), false);
   const save = h.messages.find(row => row.__bilismoothConfig === 'save');
   h.message({ __bilismoothConfig: 'saved', id: save.id, ok: true });
@@ -303,11 +301,11 @@ test('ordinary saves have unique acknowledgements, preserve patches and flush th
   const first = h.messages.filter(row => row.__bilismoothConfig === 'save').at(-1);
   let settled = false;
   const pending = h.api.flushSettings().finally(() => { settled = true; });
-  h.api.setConfig({ mode: 'force' });
+  h.api.setConfig({ mcdnStrategy: 'replace' });
   const second = h.messages.filter(row => row.__bilismoothConfig === 'save').at(-1);
   assert.notEqual(first.id, second.id);
   assert.deepEqual(first.patch, { theme: 'dark' });
-  assert.deepEqual(second.patch, { theme: 'dark', mode: 'force' });
+  assert.deepEqual(second.patch, { theme: 'dark', mcdnStrategy: 'replace' });
   h.message({ __bilismoothConfig: 'config', config: { theme: 'light', lang: 'en' } });
   assert.equal(h.api.getConfig().theme, 'dark'); assert.equal(h.api.getConfig().lang, 'en');
   h.message({ __bilismoothConfig: 'saved', id: first.id, ok: true });
@@ -403,6 +401,14 @@ test('failed transfers preserve request correlation and target without inventing
   const row = h.api.getDiagnostics().events.find(row => row.type === 'transfer');
   assert.equal(row.id, 'media-42'); assert.equal(row.at, 100900); assert.equal(row.requestedHost, A);
   assert.equal(row.host, undefined); assert.equal(row.responseHost, undefined); assert.equal(h.api.getState().actualHost, null);
+});
+
+test('the log keeps which connection was blocked and how long after a switch the stall came', () => {
+  const h = harness();
+  h.emit({ type: 'p2p-blocked', api: 'RTCPeerConnection' }); h.emit({ type: 'switch-stalled', host: A, afterMs: 3550 });
+  const events = h.api.getDiagnostics().events;
+  assert.equal(events.find(row => row.type === 'p2p-blocked').api, 'RTCPeerConnection');
+  assert.equal(events.find(row => row.type === 'switch-stalled').afterMs, 3550);
 });
 
 test('critical timeline survives segment traffic eviction and exports bounded retention and observations', () => {
@@ -559,18 +565,56 @@ test('first compositor submission can be observed before play while explicit pau
   assert.equal(paused.api.getState().startup.phase, 'paused'); assert.deepEqual(h.calls, []);
 });
 
+function framePlayer() {
+  const h = harness({ rvfc: true, video: { currentTime: 0, playbackRate: 1 } });
+  let count = 0;
+  const present = ms => h.presentFrame(ms, { presentedFrames: ++count, mediaTime: h.video.currentTime + ms / 1000 });
+  return { h, present, health: () => h.api.getViewState().media.frameHealth.state };
+}
+
+test('healthy playback samples presented frames every 250 ms and after every tick', () => {
+  const { h, present, health } = framePlayer();
+  for (let i = 0; i < 2; i++) { present(20); assert.equal(h.pendingFrames(), 1, 'an unproven picture is watched on every frame'); }
+  present(20); assert.equal(h.pendingFrames(), 0);
+  h.advance(249, false); assert.equal(h.pendingFrames(), 0);
+  h.advance(1, false); assert.equal(h.pendingFrames(), 1);
+  for (let i = 0; i < 15; i++) present(16);
+  assert.equal(h.pendingFrames(), 0);
+  h.advance(1); assert.equal(h.pendingFrames(), 1); assert.equal(health(), 'healthy');
+  present(16); assert.equal(h.pendingFrames(), 0);
+  h.video.emit('seeked'); assert.equal(h.pendingFrames(), 1, 'a seek drops the delay together with the old evidence');
+  present(20); assert.equal(h.pendingFrames(), 1); h.advance(250, false); assert.equal(h.pendingFrames(), 1);
+});
+
+test('a frame returning after a gap is followed by the very next frame even while the last tick was healthy', () => {
+  const { h, present, health } = framePlayer();
+  for (let i = 0; i < 3; i++) present(20);
+  h.advance(1100); assert.equal(health(), 'healthy');
+  present(100); assert.equal(health(), 'healthy'); assert.equal(h.pendingFrames(), 1);
+  present(20); assert.equal(h.pendingFrames(), 0);
+  h.advance(10); assert.equal(health(), 'healthy');
+});
+
+test('a picture frozen for less than two seconds is not counted when its last frames fell between samples', () => {
+  const { h, present } = framePlayer();
+  for (let i = 0; i < 3; i++) present(20);
+  h.advance(10); present(20); h.advance(10);
+  for (let i = 0; i < 10; i++) present(20);
+  const run = ms => { h.video.currentTime += ms / 1000; h.advance(ms); return h.api.getState(); };
+  run(800); assert.equal(run(1000).counters.frameStalls, 0);
+  const state = run(1000); assert.equal(state.media.playback, 'frozen'); assert.equal(state.counters.frameStalls, 1);
+});
+
 test('a queued rVFC timestamp behind the latest observation does not erase established presentation evidence', () => {
   const h = harness({ rvfc: true, video: { currentTime: 0, playbackRate: 1 } });
   h.presentFrame(10, { presentedFrames: 1, mediaTime: 0.01 });
   h.presentFrame(20, { presentedFrames: 2, mediaTime: 0.03 });
   h.presentFrame(20, { presentedFrames: 3, mediaTime: 0.05 });
   assert.equal(h.api.getState().media.frameHealth.state, 'healthy');
-  h.advance(5); // A state sample at 100055 runs before the queued compositor callback.
+  h.advance(5);
   h.presentFrame(2, { presentedFrames: 4, mediaTime: 0.06 }, 100054);
   assert.equal(h.api.getState().media.frameHealth.state, 'healthy',
     'the callback was observed at 100057; its render timestamp of 100054 is not a local clock rollback');
-  // Native captureStream stopped both frame production and video time in the lifecycle report.
-  // This fixture verifies that retained evidence describes that condition, not an advancing-clock CDN freeze.
   for (let i = 0; i < 5; i++) h.advance(1000);
   const s = h.api.getState();
   assert.equal(h.video.currentTime, 0.06);

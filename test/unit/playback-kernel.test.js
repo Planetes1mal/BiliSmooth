@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import loadKernel from '../support/kernel-harness.js';
 import settings from '../../src/core/settings.js';
-import core from '../../src/core/routing-policy.js';
+import * as core from '../../src/core/routing-policy.js';
 import Kernel from '../../src/page/playback-kernel.js';
 const A = settings.candidatePool[0], B = settings.candidatePool[1];
 const media = (host = A) => `https://${host}/upgcxcode/1/video.m4s?sign=PRIVATE`;
 const peer = media('upos-sz-302ppio.bilivideo.com');
 const payload = (base = peer) => ({ data: { dash: { video: [{ id: 120, baseUrl: base, backupUrl: [] }] } } });
-const harness = (options = {}) => loadKernel({ ...options, kernel: Kernel, now: options.clock ?? 100000 });
+const harness = (options = {}) => loadKernel({ ...options, now: 100000 });
 
 test('all playback globals preserve native backups while preparing shared media', () => {
   const h = harness();
@@ -23,7 +23,37 @@ test('all playback globals preserve native backups while preparing shared media'
   assert.equal(observed.original.data.dash.video[0].baseUrl, peer);
   assert.equal(observed.prepared.data.dash.video[0].baseUrl, media());
   assert.ok(!JSON.stringify(h.kernel.getState()).includes('PRIVATE'));
-  h.kernel.destroy();
+});
+
+test('a page state without media addresses is handed back as it is and never counts as a delivered manifest', () => {
+  const h = harness({ session: true }), state = { videoData: { title: 'MCDN and bilivideo', part: 'clip.mp4', pic: 'https://i0.hdslb.com/bfs/a.jpg' } };
+  h.scope.__INITIAL_STATE__ = state;
+  assert.equal(h.scope.__INITIAL_STATE__, state);
+  assert.equal(h.api.getState().startup.firstPlayinfoAt, null);
+  h.api.setConfig({ selection: 'fixed' });
+  assert.equal(h.api.getViewState().needReload, false);
+  h.scope.__INITIAL_STATE__ = payload();
+  assert.equal(h.scope.__INITIAL_STATE__.data.dash.video[0].baseUrl, media());
+  assert.notEqual(h.api.getState().startup.firstPlayinfoAt, null);
+});
+
+test('a page global counts as a manifest for every address form that routing treats as media', () => {
+  const numeric = '203.0.113.9:8443', other = 'edge.example.com:4483', resource = '/v1/resource/123-1-30080.m4s?sign=x';
+  const track = baseUrl => ({ data: { dash: { video: [{ id: 80, bandwidth: 1000, baseUrl, backupUrl: [] }] } } });
+  const address = value => value.data.dash.video[0].baseUrl;
+  for (const [raw, expected] of [[`https://${numeric}${resource}`, `https://${A}${resource}`], [`https://${other}${resource}`, `https://${A}${resource}`],
+    [`http://${numeric}/x/123-1-30080.MP4`, `https://${A}/x/123-1-30080.MP4`], [`//${numeric}/live-bvc/1/x`, `//${numeric}/live-bvc/1/x`],
+    [`https://${other}/a.m\t4s`, `https://${A}/a.m4s`], ['https://media.example/a.m3u8', 'https://media.example/a.m3u8']]) {
+    for (const name of ['__playinfo__', '__INITIAL_STATE__', '__NEPTUNE_IS_MY_WAIFU__']) {
+      const h = harness({ session: true }); h.scope[name] = track(raw);
+      assert.equal(address(h.scope[name]), expected); assert.notEqual(h.api.getState().startup.firstPlayinfoAt, null, raw);
+      h.api.setConfig({ selection: 'fixed' }); assert.equal(h.api.getViewState().needReload, true, raw);
+    }
+  }
+  const h = harness({ session: true }), ordinary = { host: 'https://live.example.com', extra: '' };
+  h.scope.__NEPTUNE_IS_MY_WAIFU__ = { data: { url_info: [{ host: `https://${numeric}`, extra: '' }, ordinary] } };
+  assert.deepEqual(h.scope.__NEPTUNE_IS_MY_WAIFU__.data.url_info, [ordinary]);
+  assert.notEqual(h.api.getState().startup.firstPlayinfoAt, null);
 });
 
 test('analytics URLs embedding media retain native arguments and cannot replace the last media host or recovery source', async () => {
@@ -45,7 +75,6 @@ test('analytics URLs embedding media retain native arguments and cannot replace 
   assert.equal(h.events.filter(event => ['request', 'transfer', 'progress'].includes(event.type)).length, 1);
   assert.equal(h.kernel.retry(), false, 'unidentified media cannot create comparison traffic');
   assert.equal(h.kernel.rewriteUrl(media()), media());
-  h.kernel.destroy();
 });
 
 test('media observation preserves PCDN, scheduler, MCDN proxy, IP, Akamai and live request coverage without changing routing', () => {
@@ -56,13 +85,12 @@ test('media observation preserves PCDN, scheduler, MCDN proxy, IP, Akamai and li
     'https://192.0.2.11/video.mp4', 'https://[2001:db8::1]/video.mp4',
     media('upos-hz-mirrorakam.akamaized.net'), 'https://live.bilivideo.com/live-bvc/live.flv?sign=PRIVATE'];
   for (const raw of urls) {
-    const h = harness({ config: { mode: 'force' } });
+    const h = harness();
     const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', raw); xhr.send();
     assert.equal(xhr.openArgs[1], core.createPolicy(h.kernel.getConfig()).route(raw).url, raw);
     const observed = h.events.filter(event => event.type === 'request'); assert.equal(observed.length, 1, raw);
     assert.equal(observed[0].originalUrl, raw); assert.equal(observed[0].url, xhr.openArgs[1]);
     assert.equal(h.kernel.getState().lastMediaHost, new URL(xhr.openArgs[1]).hostname);
-    h.kernel.destroy();
   }
 });
 
@@ -77,7 +105,7 @@ test('media fetch remains a native response while Request options and Range surv
   assert.equal(h.calls[0].input.url, media()); assert.equal(h.calls[0].input.credentials, 'omit');
   assert.equal(h.calls[0].input.headers.get('range'), 'bytes=100-199');
   caller.abort(); assert.equal(h.calls[0].input.signal.aborted, true);
-  assert.equal(await received.text(), 'media bytes'); h.kernel.destroy();
+  assert.equal(await received.text(), 'media bytes');
 });
 
 test('unchanged native metadata responses retain their body and headers', async () => {
@@ -88,7 +116,12 @@ test('unchanged native metadata responses retain their body and headers', async 
   const result = await h.scope.fetch(original.url);
   assert.equal(result, original); assert.equal(result.url, original.url); assert.equal(result.headers.get('etag'), 'stale');
   assert.equal((await result.json()).data.dash.video[0].backupUrl.length, 0);
-  h.kernel.destroy();
+});
+
+test('one network reset is one log event with its reason', () => {
+  const h = harness({ session: true });
+  h.api.resetNetwork(); h.scope.emit('online');
+  assert.deepEqual(h.api.getDiagnostics().events.filter(row => row.type === 'network-reset').map(row => row.reason), ['manual', 'online']);
 });
 
 test('XHR prepares JSON before existing consumer listeners and preserves JSON reader rules', () => {
@@ -98,7 +131,6 @@ test('XHR prepares JSON before existing consumer listeners and preserves JSON re
     xhr.open('GET', 'https://api.bilibili.com/x/player/playurl', true); xhr.responseType = responseType; xhr.send(); xhr.finish(payload());
     assert.equal(value.data.dash.video[0].baseUrl, media());
     if (responseType === 'json') assert.throws(() => xhr.responseText, { name: 'InvalidStateError' });
-    h.kernel.destroy();
   }
 });
 
@@ -120,7 +152,6 @@ test('Dolby and FLAC retain metadata and native audio alternatives', () => {
     assert.equal(flac.codecs, 'fLaC'); assert.equal(flac.bandwidth, 1411200);
     assert.equal(prepared.data.dash.dolby.type, 1); assert.equal(prepared.data.dash.flac.display, true);
     assert.equal(h.events.find(event => event.type === 'payload').original.data.dash.dolby.audio[0].baseUrl, peer);
-    h.kernel.destroy();
   }
 });
 
@@ -137,7 +168,6 @@ test('nested native video_info preserves missing backup fields in automatic and 
     assert.equal(info.dash.dolby.audio[0].backupUrl, undefined);
     assert.equal(info.dash.flac.audio.backup_url, undefined);
     assert.equal(info.durl[0].backup_url, undefined);
-    h.kernel.destroy();
   }
 });
 
@@ -152,19 +182,18 @@ test('network reset aborts a race and late winners cannot change the next native
   assert.ok(pending.every(item => item.init.signal.aborted)); assert.equal(h.calls.length, before);
   for (const item of pending) item.resolve({ status: 206, body: { getReader: () => ({ read: async () => ({ done: false, value: new Uint8Array(786432) }) }) } });
   await h.flush(); const next = h.request(issued);
-  assert.equal(new URL(next.url).hostname, A); h.kernel.destroy();
+  assert.equal(new URL(next.url).hostname, A);
 });
 
-test('disable stops future routing and guards report reload requirements without duplicating interceptors', () => {
-  const h = harness(); assert.equal(Kernel.create({ scope: h.scope }), h.kernel);
+test('disable stops future routing and guards report reload requirements', () => {
+  const h = harness();
   h.kernel.setConfig({ enabled: false }); const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', peer);
   assert.equal(xhr.openArgs[1], peer); assert.equal(h.kernel.getState().needReload, true);
   h.kernel.setConfig({ p2pGuard: true }); assert.equal(h.scope.PCDNLoader, undefined);
-  h.kernel.destroy(); assert.equal(h.scope.JSON.parse, h.originals.parse); assert.equal(h.scope.XMLHttpRequest.prototype.open, h.originals.open);
   const guarded = harness({ config: { p2pGuard: true } });
   assert.equal(typeof guarded.scope.PCDNLoader, 'function');
   assert.throws(() => new guarded.scope.RTCPeerConnection(), { name: 'NotAllowedError' });
-  guarded.kernel.destroy(); assert.equal(guarded.kernel.getState().needReload, true);
+  guarded.kernel.setConfig({ p2pGuard: false }); assert.equal(guarded.kernel.getState().needReload, true);
 });
 
 test('measured races preserve issued signatures, bound Range bytes and route on the first complete winner', async () => {
@@ -192,7 +221,7 @@ test('measured races preserve issued signatures, bound Range bytes and route on 
       await h.advance(20); healthy.progress(131072); healthy.complete(131072);
     }
     const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', issued); xhr.setRequestHeader('Range', range); xhr.send();
-    let timeouts = 0; xhr.addEventListener('timeout', () => timeouts++);
+    let aborts = 0; xhr.addEventListener('abort', () => aborts++);
     await h.advance(duration); if (loaded) xhr.progress(loaded); if (finished) xhr.complete(loaded);
     assert.equal(h.kernel.testRoutes(), true, name); assert.equal(pending.length, 2, name);
     const [start, end] = range.slice(6).split('-').map(Number), offset = finished ? end + 1 : start + loaded;
@@ -209,7 +238,7 @@ test('measured races preserve issued signatures, bound Range bytes and route on 
     const early = h.kernel.getState().session;
     assert.equal(early.racing, true, name);
     assert.equal(h.kernel.rewriteUrl(issued), firstStatus === 206 && switched ? alternate : issued, name);
-    assert.equal(h.kernel.getConfig().pcdnHost, A, name); assert.equal(timeouts, 0, name);
+    assert.equal(h.kernel.getConfig().pcdnHost, A, name); assert.equal(aborts, 0, name);
     assert.equal(xhr.url, issued, 'the race does not end or replace the native request in flight');
     if (runner) { await h.advance(100); pending[1].resolve(response(206)); await h.flush(); }
     else await h.advance(3800);
@@ -221,7 +250,7 @@ test('measured races preserve issued signatures, bound Range bytes and route on 
     assert.ok(result.samples.reduce((sum, item) => sum + item.bytes, 0) <= 2 * bytes, name);
     assert.ok(result.samples.every(item => item.bytes <= bytes && item.elapsedMs <= 4000), name);
     assert.equal(h.kernel.rewriteUrl(issued), switched ? firstStatus === 206 ? alternate : issued.replace(A, B) : issued, name);
-    assert.doesNotMatch(JSON.stringify(final), /UPOS|AKAMAI|private|https?:|sign=/); h.kernel.destroy();
+    assert.doesNotMatch(JSON.stringify(final), /UPOS|AKAMAI|private|https?:|sign=/);
   }
 });
 
@@ -286,11 +315,62 @@ test('measured routing retains healthy fragments, bounds switching and preserves
       if (scenario === 'near-two-second abort') { await h.advance(1998.9); failed.cancel(); } else failed.expire();
       const retry = open(url(D, id), range(5)); assert.equal(new URL(retry.url).hostname, scenario === 'missing runner-up' ? D : C, scenario);
       if (scenario !== 'missing runner-up') {
-        retry.expire(); h.kernel.setConfig({ mode: 'force' }); routed(D, range(5), id, D);
+        retry.expire(); routed(D, range(5), id, D);
       }
     }
-    h.kernel.destroy();
   }
+});
+
+test('a fixed server carries ordinary requests and hands a failed Range, then the video, back to the issued servers', async () => {
+  const C = settings.candidatePool[2], akamai = 'upos-hz-mirrorakam.akamaized.net', cid = '42231991605';
+  const url = (host = A, id = '30080', video = cid) => `https://${host}/upgcxcode/1/${video}-1-${id}.m4s?sign=${host === akamai ? 'AKAMAI' : 'UPOS'}`;
+  const range = index => `bytes=${index * 1048576}-${(index + 1) * 1048576 - 1}`;
+  const manifest = () => ({ dash: { video: [{ id: 80, bandwidth: 4000000, baseUrl: url(akamai), backupUrl: [url(A)] }],
+    audio: [{ id: 30280, bandwidth: 128000, baseUrl: url(A, '30280'), backupUrl: [url(C, '30280')] }] } });
+  const start = (config = {}) => {
+    const h = harness({ config: { selection: 'fixed', pcdnHost: B, ...config } });
+    h.scope.__playinfo__ = manifest();
+    h.open = (address, requestedRange) => {
+      const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', address); xhr.setRequestHeader('Range', requestedRange); xhr.send(); return xhr;
+    };
+    h.host = (address, requestedRange) => { const xhr = h.open(address, requestedRange); xhr.cancel(); return new URL(xhr.url).hostname; };
+    h.reports = () => h.events.filter(event => event.type === 'fixed-unavailable').map(event => event.host);
+    return h;
+  };
+
+  const h = start();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.scope.__playinfo__)), manifest(), 'the player keeps the issued addresses and their order');
+  assert.equal(h.open(url(akamai), range(0)).url, url(A).replace(A, B), 'an Akamai address uses the signature issued for UPOS');
+  assert.equal(h.host(url(A), range(0)), B);
+  assert.equal(h.host(url(A, '30280'), 'bytes=0-999'), B, 'audio');
+  assert.equal(h.host(url(A, '30080', '999'), range(0)), B, 'a video whose playinfo was not seen');
+  assert.equal(h.kernel.getState().session.startHost, null);
+  h.kernel.setConfig({ pcdnHost: C });
+  assert.equal(h.host(url(A), range(1)), C, 'another choice applies to the next request');
+  h.kernel.setConfig({ selection: 'auto' });
+  assert.equal(h.host(url(A), range(2)), A);
+  h.kernel.setConfig({ selection: 'fixed', enabled: false });
+  assert.equal(h.host(url(A), range(3)), A);
+
+  const failing = start();
+  failing.open(url(A), range(0)).expire();
+  assert.equal(failing.host(url(A), range(0)), A, 'the failed Range is retried on the issued server');
+  assert.equal(failing.host(url(A), range(1)), B, 'one failure keeps the choice');
+  assert.deepEqual(failing.reports(), []);
+  failing.open(url(A), range(1)).complete(0, 503);
+  for (const [address, requestedRange] of [[url(A), range(2)], [url(A), range(3)], [url(A, '30280'), 'bytes=0-999']])
+    assert.equal(failing.host(address, requestedRange), A, 'a second failure returns the whole video');
+  assert.deepEqual(failing.reports(), [B], 'reported once');
+  assert.equal(failing.calls.length, 0, 'no speed test runs');
+  failing.kernel.setConfig({ theme: 'dark' });
+  assert.equal(failing.host(url(A), range(4)), A, 'an unrelated setting does not retry the server');
+  failing.kernel.setConfig({ selection: 'auto' }); failing.kernel.setConfig({ selection: 'fixed' });
+  assert.equal(failing.host(url(A), range(0)), B, 'choosing the server again retries it');
+  failing.open(url(A), range(5)).expire(); failing.open(url(A), range(6)).expire();
+  assert.equal(failing.host(url(A), range(7)), A);
+  assert.deepEqual(failing.reports(), [B, B]);
+  failing.kernel.resetNetwork();
+  assert.equal(failing.host(url(A), range(7)), B, 'Clear speed data retries it');
 });
 
 test('recorded burst-and-stall fragments constrain the current host race estimate', async () => {
@@ -315,7 +395,6 @@ test('recorded burst-and-stall fragments constrain the current host race estimat
   pending[0].resolve({ status: 206, body: { getReader: () => ({ read: async () => ({ done: false, value: new Uint8Array(786432) }) }) } });
   await h.flush();
   assert.equal(h.kernel.getState().session.lastRace.verdict, 'current-fastest');
-  h.kernel.destroy();
 });
 
 test('automatic playback starts on a trusted history host without probing and returns to the issued addresses after it fails', async () => {
@@ -330,7 +409,6 @@ test('automatic playback starts on a trusted history host without probing and re
     ['user server', { customHosts: [U] }, [trusted(U), { ...trusted(B), meanBps: 20000000 }], U],
     ['built-in server', {}, [trusted(C)], C],
     ['switch off', { customHosts: [U], startOnBest: false }, [trusted(U)], A],
-    ['fixed server', { selection: 'fixed', pcdnHost: B, customHosts: [U] }, [trusted(U)], A],
     ['server no longer listed', {}, [trusted(U)], A],
     ['one sample only', { customHosts: [U] }, [{ ...trusted(U), weight: 1 }], A]
   ]) {
@@ -352,9 +430,7 @@ test('automatic playback starts on a trusted history host without probing and re
       const saved = JSON.parse(store.get(key)).rows.find(row => row.host === expected);
       assert.ok(saved.failedAt > 0, name + ': the failure is remembered');
     }
-    h.kernel.destroy();
   }
-  // A user server is a race challenger too, ahead of untested built-in servers.
   const pending = [], h = harness({ config: { customHosts: [U] }, globals: random, fetch: (address, init) => new Promise(resolve => pending.push({ address, init, resolve })) });
   h.scope.__playinfo__ = manifest();
   const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', url(A)); xhr.setRequestHeader('Range', 'bytes=0-1048575'); xhr.send();
@@ -362,5 +438,4 @@ test('automatic playback starts on a trusted history host without probing and re
   await h.advance(1000); assert.equal(h.kernel.testRoutes(), true);
   assert.equal(pending.length, 2); assert.equal(new URL(pending[0].address).hostname, U);
   assert.equal(pending[0].address, url(U)); assert.equal(pending[0].init.credentials, 'omit');
-  h.kernel.destroy();
 });

@@ -1,12 +1,9 @@
-// Stall incidents of the current playback: when buffering or a frozen picture started, how much
-// of it was observed, seeking and unobserved time, and whether healthy frames ended it.
 export function createStallEpisodes({ now, wallNow, log }) {
   let episodes = [], active = null, healthySince = null, sampleAt = null, sampleKind = null;
   const counters = { stalls: 0, frameStalls: 0, recoveries: 0, totalStallMs: 0 };
   function account(at) {
     if (active && sampleAt !== null) {
       const elapsed = Math.max(0, at - sampleAt);
-      // Missing JS observations are not proof of continuous picture freeze.
       if (elapsed > 1500) active.unobservedMs += elapsed;
       else if (sampleKind === 'stall') active.observedStallMs += elapsed;
       else if (sampleKind === 'seeking') active.seekingMs += elapsed;
@@ -24,13 +21,10 @@ export function createStallEpisodes({ now, wallNow, log }) {
     else log('stall-ended', { durationMs, reason: outcome });
     active = null; healthySince = null; sampleAt = null; sampleKind = null;
   }
-  // One observation per tick and per player event.
   function observe({ player, hidden, suspended, inGrace, playback, frameHealth, actualHost, buffer }) {
     const at = now(); account(at);
     sampleKind = player?.seeking ? 'seeking' : inGrace ? 'other' : ['buffering', 'frozen'].includes(playback) ? 'stall' : 'other';
     if (!player || hidden || player.paused || player.ended || suspended) { end(hidden ? 'hidden' : 'inactive', actualHost); return; }
-    // Player-initiated seeks are indistinguishable here from user seeks. Preserve an
-    // existing incident until frames recover, without counting seeking as a stall.
     if (player.seeking || inGrace) { healthySince = null; return; }
     if (['buffering', 'frozen'].includes(playback)) {
       healthySince = null;

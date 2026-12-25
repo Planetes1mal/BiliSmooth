@@ -1,4 +1,3 @@
-// Inline icons (Tabler, MIT; see control/tabler-LICENSE.txt) and the brand mark. Stroke icons inherit currentColor.
 import logo from '../icon.svg';
 
 const paths = {
@@ -16,14 +15,11 @@ const paths = {
   down: '<path d="M6 9l6 6l6 -6"/>', right: '<path d="M9 6l6 6l-6 6"/>', check: '<path d="M5 12l5 5l10 -10"/>',
   dots: '<path d="M5 12h.01"/><path d="M12 12h.01"/><path d="M19 12h.01"/>',
   download: '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/>',
-  search: '<path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/>',
   close: '<path d="M18 6l-12 12"/><path d="M6 6l12 12"/>'
 };
 export function icon(name, className = 'ic') {
   return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
 }
-// The brand tile (src/ui/icon.svg, coloured by --accent and --ink) and the bare mark in currentColor.
 export const brand = logo.replace(/<title>[\s\S]*?<\/title>/, '').replace('<svg', '<svg class="brand-tile" aria-hidden="true"');
 export const mark = '<svg class="mk" viewBox="0 0 36 36" fill="currentColor" aria-hidden="true">' + (logo.match(/<g[^>]*>([\s\S]*?)<\/g>/)?.[1] || '') + '</svg>';
-// Five bars that read as "playing".
 export const wave = '<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>';

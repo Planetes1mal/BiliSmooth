@@ -1,5 +1,3 @@
-/* Palette and type for both UIs. The dashboard sets these on :root, the floating control on its shadow :host.
-   Neutral greys, one accent (blue by default), and status colours that never share the accent's hue. */
 :root, :host {
   --bg: #F1F2F3; --surface: #FFFFFF; --soft: #F1F2F3; --hover: #E3E5E7;
   --ink: #18191C; --muted: #61666D; --line: #DCDFE3; --track: #C9CCD0;
@@ -44,7 +42,17 @@
 :root[data-theme=dark][data-accent=pink], :host([data-theme=dark][data-accent=pink]) { --accent-strong: #F27AA8; --on-strong: #2B0A17; }
 :root[data-theme=dark][data-accent=graphite], :host([data-theme=dark][data-accent=graphite]) { --accent-strong: #B7BCC4; --on-strong: #17181A; }
 
-/* Motion: the reduced-motion preference and the in-app switch both stop travel. */
+.entry { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 12px; border-radius: 20px; background: var(--surface); color: var(--ink); font-weight: 600; line-height: 1.45; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.entry.round { width: 40px; padding: 0; justify-content: center; position: relative; }
+.entry.round .mk { width: 18px; height: 18px; color: var(--accent-strong); }
+.entry.round .dot { position: absolute; right: 1px; top: 1px; width: 11px; height: 11px; box-shadow: 0 0 0 2px var(--surface); }
+.entry small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.entry .gap { width: 6px; }
+.entry[data-tone=idle] { color: var(--muted); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--track); flex: none; }
+[data-tone=ok] .dot { background: var(--ok-dot); }
+[data-tone=warn] .dot { background: var(--warn-dot); }
+[data-tone=error] .dot { background: var(--error-dot); }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
-:root[data-motion=off] *, :root[data-motion=off] *::before, :root[data-motion=off] *::after,
-:host([data-motion=off]) *, :host([data-motion=off]) *::before, :host([data-motion=off]) *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+:root[data-motion=off] *, :root[data-motion=off] *::before, :root[data-motion=off] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

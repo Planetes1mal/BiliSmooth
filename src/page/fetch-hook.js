@@ -1,31 +1,26 @@
-// Wraps window.fetch: routes media addresses, reports request lifecycles and prepares textual
-// playinfo responses. Media bodies are never read or cloned.
 import { readUrl, textual, relevant, signalText } from './request-rules.js';
 
-export function installFetchHook({ scope, json, parse, stringify, active, isDisposed, route, begin, transfer, transform }) {
+export function installFetchHook({ scope, json, parse, stringify, active, route, begin, transfer, transform }) {
   const fetch = scope.fetch, RequestType = scope.Request || globalThis.Request;
   const ResponseType = scope.Response || globalThis.Response, HeadersType = scope.Headers || globalThis.Headers;
   const pending = new Map();
-  let timingObserver = null;
   function removeFetch(entry) {
     pending.delete(entry.token.id);
     entry.signal?.removeEventListener('abort', entry.aborted);
   }
-  // Resource timing is the only byte evidence for a fetch whose body the page consumes itself.
   function processTiming(entries) {
     for (const metric of entries) {
       if (metric.initiatorType && metric.initiatorType !== 'fetch') continue;
       const group = [...pending.values()].filter(item => item.token.url === metric.name && metric.startTime >= item.token.startedAt - 3 && metric.startTime <= item.token.startedAt + 20);
       if (group.length > 1) {
-        for (const item of group) { removeFetch(item); transfer(item.token, { outcome: 'unverified', evidence: 'resource-timing', evidenceReason: 'ambiguous-request', status: item.status || 0 }); }
+        for (const item of group) { removeFetch(item); transfer(item.token, { outcome: 'unverified', status: item.status || 0 }); }
       } else if (group.length === 1) {
         const item = group[0];
         if (!item.response) { item.metric = metric; continue; }
         removeFetch(item);
         const bytes = Math.max(0, Number(metric.encodedBodySize) || 0);
         transfer(item.token, { status: item.status, responseUrl: item.response.url || '', bytes,
-          elapsedMs: Math.max(0, metric.responseEnd - metric.startTime), outcome: 'unverified', complete: false,
-          evidence: 'resource-timing', evidenceReason: bytes ? 'passive-transfer' : 'unexposed-timing' });
+          elapsedMs: Math.max(0, metric.responseEnd - metric.startTime), outcome: 'unverified', complete: false });
       }
     }
   }
@@ -76,12 +71,5 @@ export function installFetchHook({ scope, json, parse, stringify, active, isDisp
     } catch { return response; }
   }
   if (typeof fetch === 'function') scope.fetch = sendFetch;
-  if (scope.PerformanceObserver) try { timingObserver = new scope.PerformanceObserver(list => processTiming(list.getEntries())); timingObserver.observe({ type: 'resource', buffered: false }); } catch { timingObserver?.disconnect(); }
-  return {
-    dispose() {
-      timingObserver?.disconnect();
-      for (const entry of pending.values()) removeFetch(entry);
-      if (scope.fetch === sendFetch) scope.fetch = fetch;
-    }
-  };
+  if (scope.PerformanceObserver) try { new scope.PerformanceObserver(list => processTiming(list.getEntries())).observe({ type: 'resource', buffered: false }); } catch {}
 }

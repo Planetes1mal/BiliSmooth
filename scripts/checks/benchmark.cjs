@@ -1,22 +1,20 @@
-// Reproducible, bounded playback observations. Reports contain no signed URLs or cookies.
 'use strict';
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
 const { requireLoginCookies, checkLogin } = require('../lib/login.cjs');
+const { ownSignals, guardProfile } = require('../lib/signed-in-profile.cjs');
 const local = require('../lib/local.cjs');
 const { assertBuildMatches, redactReportUrls } = require('../lib/evidence.cjs');
-const { observe, snapshot, summarize } = require('../lib/playback-observer.cjs');
+const { observe, snapshot, summarize, mediaPath, recordDash, decodedVideoTracks } = require('../lib/playback-observer.cjs');
 const root = path.resolve(__dirname, '../..');
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const armNames = ['native', 'p0', 'bilismooth', 'upstream'];
 const defaultArms = ['native', 'p0', 'bilismooth'];
 const hostPolicy = require('../../src/core/routing-policy.js').createPolicy({});
-// Bilibili's own saved quality preference; a fresh signed-in profile otherwise starts at 1080P.
 const qualityPreference = { '4k': '120', '1080p60': '116' };
-// A literal zero resumes server history; 1 ms selects the opening frame through the site's own URL handling.
 const startPosition = { method: 'Bilibili URL parameter', parameter: 't', seconds: 0.001 };
 
 async function benchmarkWindow() {
@@ -97,38 +95,13 @@ function initiatorFrames(initiator) {
 }
 
 function isProbe(arm, initiator) {
-  // The build concatenates network-probe.js without renaming measure().
-  // No player methods are patched to identify probes.
   return initiatorFrames(initiator).some(frame =>
     ['p0', 'bilismooth'].includes(arm) && frame.functionName === 'measure' && /(?:^|\/)playback\.js(?:$|[?#])/.test(frame.url) ||
     arm === 'upstream' && ['fetchRange', 'runRace'].includes(frame.functionName) && /(?:^|\/)bili-accelerator\.page\.js(?:$|[?#])/.test(frame.url));
 }
 
-function mediaPath(raw) {
-  const url = new URL(raw);
-  // BiliSmooth's MCDN relay carries the original media URL in this one parameter.
-  // Retain only its pathname; the actual delivery host remains the proxy host.
-  const inner = url.hostname.startsWith('proxy-') && url.searchParams.get('url');
-  return inner ? new URL(inner).pathname : url.pathname;
-}
-
-function recordDash(run, payload) {
-  const data = payload?.data || payload?.result || payload;
-  if (!data?.dash && !data?.video_info?.dash) return;
-  const dash = data.dash || data.video_info.dash;
-  run.playinfoQuality = data.quality;
-  for (const kind of ['video', 'audio']) for (const representation of dash[kind] || []) {
-    const urls = [representation.baseUrl, representation.base_url, ...(representation.backupUrl || representation.backup_url || [])].filter(Boolean);
-    const paths = [...new Set(urls.map(mediaPath))];
-    const row = { kind, quality: representation.id, width: representation.width, height: representation.height,
-      bandwidthBps: representation.bandwidth, codec: representation.codecs, frameRate: representation.frameRate || representation.frame_rate, paths };
-    if (!run.dashRepresentations.some(existing => JSON.stringify(existing) === JSON.stringify(row))) run.dashRepresentations.push(row);
-  }
-}
-
-function createNetworkTracker(cdp, run, stop, addBytes, onBodyBytes) {
+function createNetworkTracker(cdp, run, stop, addBytes) {
   const all = new Map();
-  const safeAddress = raw => { try { const url = new URL(raw); return { host: url.host, path: url.pathname }; } catch { return { host: '', path: '' }; } };
   const finish = (row, at, status) => {
     row.totalMs = Math.max(0, (at - row.startedTimestamp) * 1000);
     row.transferMs = row.ttfbMs === null ? null : Math.max(0, row.totalMs - row.ttfbMs);
@@ -138,10 +111,10 @@ function createNetworkTracker(cdp, run, stop, addBytes, onBodyBytes) {
   cdp.on('Network.requestWillBeSent', event => {
     const previous = all.get(event.requestId);
     if (previous && event.redirectResponse) { previous.status = event.redirectResponse.status; finish(previous, event.timestamp, 'redirect'); }
-    const address = safeAddress(event.request.url), headers = event.request.headers;
+    const { host, pathname } = new URL(event.request.url), headers = event.request.headers;
     const range = Object.entries(headers).find(([key]) => key.toLowerCase() === 'range')?.[1] || null;
     const facts = hostPolicy.describe(event.request.url);
-    const row = { id: `${event.requestId}-${run.requests.length}`, phase: run.currentPhase || null, ...address, resourcePath: mediaPath(event.request.url),
+    const row = { id: `${event.requestId}-${run.requests.length}`, phase: run.currentPhase || null, host, path: pathname, resourcePath: mediaPath(event.request.url),
       hostClass: facts.relaySource ? 'mcdn' : facts.shared ? 'pcdn' : facts.international ? 'international' : facts.distribution ? 'cdn' : 'other',
       method: event.request.method,
       resourceType: event.type, range, rangeLength: rangeLength(range), startedTimestamp: event.timestamp,
@@ -172,12 +145,8 @@ function createNetworkTracker(cdp, run, stop, addBytes, onBodyBytes) {
     if (!row) return;
     row.bytes = (row.bytes || 0) + event.dataLength;
     row.encodedBytes += event.encodedDataLength;
-    // CDP supplies body progress before completion, including aborted probes.
-    // Use the larger of body or encoded progress to avoid undercounting a budget.
     const accounted = Math.max(row.bytes, row.encodedBytes);
     addBytes(accounted - (row.accountedBytes || 0), row.phase); row.accountedBytes = accounted;
-    onBodyBytes?.({ at: Date.parse(row.startedAt) + (event.timestamp - row.startedTimestamp) * 1000,
-      bytes: event.dataLength, role: row.isMedia ? row.role : 'other' });
   });
   cdp.on('Network.loadingFinished', event => {
     const row = all.get(event.requestId);
@@ -204,8 +173,6 @@ function createNetworkTracker(cdp, run, stop, addBytes, onBodyBytes) {
 
 function matchesDefaultRuntime(config, defaults) {
   if (!config || config.selection !== 'auto' || !defaults.candidatePool.includes(config.pcdnHost)) return false;
-  // The default automatic policy changes this target after ranking or recovery.
-  // Every user preference must still match its default.
   return require('node:util').isDeepStrictEqual({ ...config, pcdnHost: defaults.pcdnHost }, defaults);
 }
 
@@ -294,10 +261,7 @@ function summarizeRun(run, rate = 1) {
     ? run.candidateDiagnostics.session.races.reduce((sum, race) => sum + race.samples.reduce((bytes, sample) => bytes + sample.bytes, 0), 0)
     : run.candidateDiagnostics?.probeBytes ?? null;
   run.summary.deliveryHosts = [...new Set(run.requests.filter(row => row.role === 'playback' && row.bytes > 0).map(row => row.host))];
-  run.summary.decodedVideoTracks = run.mediaProperties.flatMap(event => event.properties.filter(item => item.name === 'kVideoTracks').flatMap(item => {
-    try { return JSON.parse(item.value).map(track => ({ codec: track.codec, codedSize: track['coded size'], naturalSize: track['natural size'] })); }
-    catch { return []; }
-  }));
+  run.summary.decodedVideoTracks = decodedVideoTracks(run.mediaProperties);
   const representations = run.dashRepresentations.filter(row => row.kind === 'video' &&
     run.requests.some(request => request.role === 'playback' && request.bytes > 0 && row.paths.includes(request.resourcePath)));
   const correctQualityAndRate = sample => sample.media && Math.abs(sample.media.rate - rate) < 0.01 &&
@@ -332,7 +296,7 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
         : 'account/site default; no selection, pause or seek',
       phases: spec.phases, observationSecondsAfterFirstFrame: opts.seconds,
       history: 'Startup uses a fresh profile. Immediate reload keeps that same profile, media cache and measured-routing history.' } };
-  let context, page, phase, cdp, interval, closing, finalizeNetwork = () => {}, riskCheckRunning = false;
+  let removeProfile, context, page, phase, cdp, interval, closing, finalizeNetwork = () => {}, riskCheckRunning = false;
   const stop = reason => {
     ledger.stop ||= { reason, at: new Date().toISOString(), runId: run.id };
     run.status = 'stopped'; run.stop = ledger.stop;
@@ -343,20 +307,18 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
     if (phase && phase.phase === phaseName && !phase.finishedAt) phase.networkBytes += count;
     if (ledger.networkBytes >= ledger.maxBytes) stop('data-budget-exhausted');
   };
-  const onSignal = () => stop('operator-interrupt');
-  process.once('SIGINT', onSignal); process.once('SIGTERM', onSignal);
   try {
     const profile = await fs.mkdtemp(path.join(local.tmp, 'benchmark-profile-'));
+    removeProfile = guardProfile(profile, () => stop('operator-interrupt'));
     run.profile = path.relative(root, profile).replaceAll('\\', '/');
-    // A covered macOS window otherwise becomes hidden and voids samples. These flags change visibility
-    // and timer handling only, not networking or decoding.
     const args = ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--disable-background-networking',
       `--window-size=${opts.window.width},${opts.window.height}`, `--window-position=${opts.window.left},${opts.window.top}`,
       '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
     if (spec.arm === 'native') args.push('--disable-extensions');
     else args.push(`--disable-extensions-except=${extensions[spec.arm]}`, `--load-extension=${extensions[spec.arm]}`);
     context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: false,
-      viewport: null, args });
+      viewport: null, args, ...ownSignals });
+    if (ledger.stop) return run;
     await context.addCookies(auth.cookies); await context.addInitScript(observe);
     if (qualityPreference[spec.video.quality]) await context.addCookies([{ name: 'CURRENT_QUALITY', value: qualityPreference[spec.video.quality],
       domain: '.bilibili.com', path: '/' }]);
@@ -400,14 +362,14 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
           return null;
         });
         if (risk) stop(risk);
-      } catch { /* A navigation or immediate safety close can destroy the execution context. */ }
+      } catch {}
       finally { riskCheckRunning = false; }
     }, 1000);
     for (const name of spec.phases) {
       if (ledger.stop) break;
       phase = { id: `${run.id}-${name}`, arm: spec.arm, phase: name, startedAt: new Date().toISOString(),
         historyBeforeNavigation: { profileReused: name === 'reload', routingRecordKeys: await page.evaluate(() =>
-          Object.keys(localStorage).filter(key => key.startsWith('bilismooth.routing.rank.v4.')
+          Object.keys(localStorage).filter(key => key.startsWith('bilismooth.routing.rank.')
             || key.startsWith('biliSmooth.playback-feedback.v1.') || key.startsWith('bilismooth.delivery-history.v1.'))) },
         requests: [], samples: [], mediaProperties: [], mediaErrors: [],
         dashRepresentations: [], networkBytes: 0, qualitySelection: { action: 'site-default' } };
@@ -477,7 +439,6 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
           phase.status = 'incomplete-playback-observation';
       }
       phase.finishedAt = new Date().toISOString(); page.off('response', onResponse);
-      // No pause, new profile, state clearing, or quality manipulation before reload.
       await persist(run);
     }
     if (!run.status) run.status = run.phases.length === spec.phases.length && run.phases.every(row => row.status === 'observed') ? 'observed' : 'incomplete-playback-observation';
@@ -487,10 +448,10 @@ async function runOne(spec, opts, auth, extensions, ledger, persist) {
     if (!ledger.stop) { run.status = 'failed-harness'; ledger.stop = { reason: 'run-failed', runId: run.id, at: new Date().toISOString() }; }
   } finally {
     clearInterval(interval); if (context) await (closing || context.close()); finalizeNetwork();
+    if (removeProfile) run.profileRemoved = await removeProfile();
     for (const entry of run.phases) if (!entry.finishedAt) entry.requests = structuredClone(run.requests.filter(row => row.phase === entry.phase));
     delete run.requests; delete run.dashRepresentations; delete run.currentPhase;
     run.finishedAt = new Date().toISOString(); await persist(run);
-    process.removeListener('SIGINT', onSignal); process.removeListener('SIGTERM', onSignal);
   }
   return run;
 }
@@ -653,6 +614,6 @@ async function main(argv = process.argv.slice(2)) {
   if (report.status !== 'complete') process.exitCode = 2;
 }
 
-module.exports = { options, benchmarkWindow, normalizeVideos, makeSchedule, rangeLength, isProbe, createNetworkTracker, recordDash, summarizeRun,
-  summarizeGroups, summarizeComparisons, cohort, hiddenIntervals, foregroundDuration, measuredPhaseSummary, qualityCoverage, matchesDefaultRuntime, segmentJumps };
+module.exports = { normalizeVideos, makeSchedule, createNetworkTracker, summarizeRun, summarizeGroups, summarizeComparisons,
+  measuredPhaseSummary, qualityCoverage, matchesDefaultRuntime, segmentJumps };
 if (require.main === module) main().catch(error => { console.error(redactReportUrls(String(error))); process.exitCode = 1; });

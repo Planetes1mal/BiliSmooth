@@ -1,5 +1,3 @@
-// One release gate locally and in CI. Git owns pushes; GitHub Actions owns publication.
-// Subcommands: check | package | verify-package | publish | verify.
 import { readFile, mkdir, mkdtemp, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -12,7 +10,6 @@ import { isMain } from './lib/entry.mjs';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BUILD = path.join(ROOT, 'local', 'build'), TMP = path.join(ROOT, 'local', 'tmp');
 const REPOSITORY = 'Planetes1mal/BiliSmooth', ORIGIN = `https://github.com/${REPOSITORY}.git`;
-// This Mac has python3 and no python; Windows installs python. Override with PYTHON.
 export const PYTHON = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const fail = message => { throw Error(message); };
@@ -45,7 +42,7 @@ export async function checkRelease({ root = ROOT, tag } = {}) {
     await git(['rev-parse', '--verify', 'HEAD'], root);
     previousTag = (await git(['tag', '--merged', 'HEAD', '--sort=-version:refname'], root)).split('\n').find(value => /^v\d+\.\d+\.\d+$/.test(value) && value !== tag) || null;
     if (previousTag) commits = (await git(['log', '--format=%h %s', `${previousTag}..HEAD`], root)).split('\n').filter(Boolean);
-  } catch { /* A source archive has no local Git range; file checks still apply. */ }
+  } catch {}
   if (commits && !commits.length) fail(`No commits after ${previousTag}; release check needs a changed revision.`);
   return { version, tag, date, notesPath, previousTag, commits };
 }
@@ -79,7 +76,6 @@ export function verifyAssetBytes({ archive, localArchive }) {
     fail('Published ZIP and the local committed-source artifact differ. Do not replace a published asset; investigate the build or publish a corrected version.');
   return expected;
 }
-// A release carries the ZIP and nothing named SHA256SUMS.txt.
 export function releaseArchive(assets, archiveName, label = 'Release') {
   const names = (assets || []).map(asset => asset.name);
   if (names.includes('SHA256SUMS.txt')) fail(`${label} must not carry SHA256SUMS.txt.`);
@@ -137,16 +133,12 @@ async function publish(spec, options) {
   if ([targets.local, targets.remote].some(value => value && value !== head)) fail(`${spec.tag} already points to another commit. Never move a release tag; prepare a new version.`);
   const existing = await releaseInfo(spec.tag);
   if (existing && !existing.draft) fail(`${spec.tag} is already published. Use verify; do not replace its assets or tag.`);
-  // A normalized checkout makes local and Linux CI ZIP bytes comparable even
-  // when Git considers a Windows worktree with mixed newlines clean.
   await mkdir(TMP, { recursive: true });
   const worktree = await mkdtemp(path.join(TMP, 'release-'));
   await git(['worktree', 'add', '--detach', worktree, head]);
   console.log(JSON.stringify({ stage: 'build-committed-source', head, worktree }));
-  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  // Windows .cmd launch needs cmd.exe; arguments here are fixed project commands.
   const npmRun = args => process.platform === 'win32'
-    ? run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `npm ${args.join(' ')}`], worktree) : run(npm, args, worktree);
+    ? run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `npm ${args.join(' ')}`], worktree) : run('npm', args, worktree);
   try {
     await checkRelease({ root: worktree, tag: spec.tag });
     await npmRun(['ci', '--ignore-scripts']); await npmRun(['test']); await npmRun(['run', 'test:workflow']);
@@ -156,7 +148,6 @@ async function publish(spec, options) {
     for (const file of [`BiliSmooth-${spec.version}.zip`, `release-${spec.version}-files.json`, `release-notes-${spec.version}.md`])
       await copyFile(path.join(worktree, 'local', 'build', file), path.join(BUILD, file));
   } catch (error) { fail(`${error.message}\nCommitted-source build retained at ${worktree}`); }
-  // This exact directory was created by this invocation beneath local/tmp/.
   if (!worktree.startsWith(TMP + path.sep)) fail('Unexpected release worktree path.');
   await git(['worktree', 'remove', '--force', worktree]);
   if (await cleanMain() !== head) fail('HEAD changed during release validation; rerun publish for the intended commit.');

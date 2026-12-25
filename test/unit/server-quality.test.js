@@ -1,8 +1,10 @@
-// The Servers page quality label: which of the current video's qualities a measured speed likely covers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Delivery from '../../src/core/delivery-session.js';
-import { videoQualities, qualityFit, QUALITY_HEADROOM, serverMeasurements } from '../../src/ui/shared/playback.js';
+import { constants } from '../../src/core/delivery-policy.js';
+import { videoQualities, qualityFit, QUALITY_HEADROOM, serverMeasurements, testBlocker } from '../../src/ui/shared/playback.js';
+import { translator } from '../../src/ui/shared/strings.js';
+import loadKernel from '../support/kernel-harness.js';
 import { qualityName } from '../../src/ui/shared/format.js';
 
 const host = 'upos-sz-mirrorcosov.bilivideo.com';
@@ -68,4 +70,40 @@ test('a server measured only by a speed test shows its newest video sample of th
   assert.deepEqual(rows.get('tested'), { host: 'tested', goodputBps: 786432 * 8000 / 500, ttfbMedianMs: 100, measuredAt: 20 });
   for (const host of ['failed', 'audio-only', 'old-epoch']) assert.equal(rows.has(host), false, host);
   assert.equal(serverMeasurements(null, 1).size, 0);
+});
+
+test('a disabled speed test names its real reason in both languages', () => {
+  const view = extra => ({ config: { enabled: true, selection: 'auto' }, hidden: false,
+    delivery: { status: 'native', canTest: false, nextTestAt: 0 }, ...extra });
+  const reasons = extra => ['zh', 'en'].map(lang => testBlocker(view(extra), translator(lang), 1000));
+  assert.deepEqual(reasons({}), ['暂时没有可测的片段', 'No segment to test right now']);
+  assert.deepEqual(reasons({ hidden: true }), ['切回视频页后可以测速', 'Bring the video tab to the front to test']);
+  const limit = ['整个视频换线已满 4 次，不能再测速', 'All 4 whole-video switches used; no more tests'];
+  assert.deepEqual(reasons({ delivery: { status: 'native', switchLimitReached: true, canTest: false, nextTestAt: 0 } }), limit);
+  assert.deepEqual(reasons({ hidden: true, delivery: { status: 'switched', switchLimitReached: true, canTest: false, nextTestAt: 9000 } }), limit);
+  assert.deepEqual(reasons({ delivery: { status: 'compared', canTest: false, nextTestAt: 9000 } }), ['8 秒后可再测', 'Test again in 8 s']);
+  assert.deepEqual(reasons({ delivery: { status: 'native', canTest: true, nextTestAt: 0 } }), [null, null]);
+});
+
+test('both UIs name the used-up switches from the state the kernel gives them', async () => {
+  const media = `https://${host}/upgcxcode/1/42231991605-1-30080.m4s`, backup = media.replace(host, 'upos-sz-mirroraliov.bilivideo.com');
+  const h = loadKernel({ session: true, config: { enabled: true, selection: 'auto' },
+    payload: { data: { dash: { video: [{ id: 80, bandwidth: 9e6, baseUrl: media, backupUrl: [backup] }], audio: [] } } },
+    fetch: async (url, init) => {
+      const [start, end] = init.headers.Range.slice(6).split('-').map(Number);
+      return { status: 206, body: { getReader: () => ({ read: async () => ({ done: false, value: new Uint8Array(end - start + 1) }) }) } };
+    } });
+  const reasons = view => ['zh', 'en'].map(lang => testBlocker(view, translator(lang), h.now()));
+  for (let count = 0; count < constants.MAX_SWITCHES_PER_VIDEO; count++) {
+    assert.equal(h.api.getViewState().delivery.switchLimitReached, false);
+    const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', media); xhr.setRequestHeader('Range', `bytes=${count * 1048576}-${(count + 1) * 1048576 - 1}`); xhr.send();
+    h.buffer(120); h.advance(4000); xhr.progress(1048576); xhr.complete(1048576);
+    assert.equal(h.api.retry(), true); await h.flush();
+    h.buffer(120); h.advance(10100);
+  }
+  assert.equal(h.api.getState().session.switchCount, constants.MAX_SWITCHES_PER_VIDEO);
+  const limit = [`整个视频换线已满 ${constants.MAX_SWITCHES_PER_VIDEO} 次，不能再测速`, `All ${constants.MAX_SWITCHES_PER_VIDEO} whole-video switches used; no more tests`];
+  assert.deepEqual(reasons(h.api.getViewState()), limit);
+  assert.deepEqual(reasons(h.api.getState()), limit);
+  h.close();
 });

@@ -1,20 +1,17 @@
-// Overview: the state banner, four numbers, the 45 s speed chart, a quick server choice with the
-// last speed test, and the three latest log rows. Before a video plays, only the numbers show (as —).
 import * as format from '../../shared/format.js';
 import { icon, wave } from '../../shared/icons.js';
 import { projectPlayback, statusKeys, serverChoice, testResult, testBlocker } from '../../shared/playback.js';
 import { h, text, show, figure } from '../dom.js';
 import { createChart, series } from '../chart.js';
 import { rows as logRows, CATEGORY_KEYS } from '../events.js';
-import { serverSelect, unitOf, eventRow, modeKey } from './parts.js';
+import { T, serverSelect, unitOf, eventRow, modeKey } from './parts.js';
 
 const glyphs = { smooth: wave, playing: wave, buffering: wave, frozen: icon('alert'), error: icon('alert'), blocked: icon('alert'),
   paused: icon('pause'), ended: icon('stop'), seeking: icon('refresh') };
 
 export function createOverview(stack, app) {
-  const T = key => h('span', { 'data-t': key });
   const banner = h('section.card.status', h('span.glyph'), h('div', h('b'), h('small')));
-  const kpi = (key, extra = []) => h('section.card.kpi', h('span.lbl', T(key)), h('strong'), ...extra);
+  const kpi = key => h('section.card.kpi', h('span.lbl', T(key)), h('strong'));
   const speed = kpi('speed'), buffered = kpi('buffered'), switches = kpi('switchesThisVideo');
   const server = h('button.card.kpi.link', { type: 'button', onclick: () => app.go('routes') }, h('span.lbl', T('currentServer'), h('span', { html: icon('right') })), h('strong'), h('span.sub'));
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -61,20 +58,20 @@ export function createOverview(stack, app) {
 
     chart.update(series(view.speedSamples));
     text(ceiling, t('ceiling', { n: chart.ceiling() }));
-    // Changing servers cannot help a blocked video; the floating control says the same.
     select.render(serverChoice(config), !!view.availability);
     const outcome = testResult(view, t, app.name), blocker = outcome ? null : testBlocker(view, t);
-    result.classList.toggle('done', !!outcome && outcome.key !== 'testing');
+    result.classList.toggle('done', !!outcome && !['testing', 'none'].includes(outcome.key));
     const resultKey = outcome ? outcome.text : blocker || '';
     if (result.dataset.key !== resultKey) {
       result.dataset.key = resultKey;
-      result.innerHTML = outcome && outcome.key !== 'testing' ? icon('check') : '';
+      result.innerHTML = outcome && !['testing', 'none'].includes(outcome.key) ? icon('check') : '';
       result.append(resultKey);
     }
-    testButton.disabled = app.busy('retry') || !!testBlocker(view, t);
+    const reason = testBlocker(view, t);
+    testButton.disabled = app.busy('retry') || !!reason; testButton.title = reason || '';
 
     const latest = logRows(view.events, { t, lang, limit: 3, notable: true }), key = JSON.stringify([latest, lang]);
     if (key !== eventsKey) { eventsKey = key; events.replaceChildren(...latest.map(row => eventRow(row, t(CATEGORY_KEYS[row.category]), 'ev'))); }
   }
-  return { render, translate() { eventsKey = ''; select.reset(); }, enter() { chart.redraw(); } };
+  return { render, enter() { chart.redraw(); } };
 }

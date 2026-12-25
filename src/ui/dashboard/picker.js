@@ -1,9 +1,6 @@
-// The video picker in the top bar: the connected video (cover and title) and a searchable list of
-// open Bilibili tabs. Tabs in the background are marked; their frame checks pause while hidden.
 import { icon } from '../shared/icons.js';
 import { h, text, show } from './dom.js';
 
-// Covers come only from Bilibili's image CDN over HTTPS, as before.
 function coverOf(url) {
   try { const value = new URL(url); return value.protocol === 'https:' && /(^|\.)hdslb\.com$/.test(value.hostname) ? value.href : ''; }
   catch { return ''; }
@@ -74,5 +71,5 @@ export function createPicker(container, app, conn) {
     if (src !== coverKey) { coverKey = src; cover.hidden = true; if (src) cover.src = src; else cover.removeAttribute('src'); }
     if (!menu.hidden) fill();
   }
-  return { render, close };
+  return { render };
 }

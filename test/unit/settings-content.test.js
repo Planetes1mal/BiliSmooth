@@ -4,12 +4,12 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 import path from 'node:path';
 import settings from '../../src/core/settings.js';
-import migration from '../../src/core/settings-migration.js';
+import * as migration from '../../src/core/settings-migration.js';
 const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const flush = async () => { for (let i = 0; i < 100; i++) await Promise.resolve(); };
 function extension(initial = {}) {
   const updates = new Set(), removals = new Set(), reloads = [], tabUpdates = [];
-  let omitTabUrl = false, autoCompleteReload = true;
+  let omitTabUrl = false;
   const completeReload = id => { viewVersion = pkg.version; for (const fn of [...updates]) fn(id, { status: 'complete' }); };
   const store = structuredClone(initial), changes = [], listeners = [], actionListeners = [], messages = [], writes = [], tabs = [];
   let failWrite = false, failRead = false, failOpen = false, viewVersion = pkg.version;
@@ -35,8 +35,8 @@ function extension(initial = {}) {
       getManifest: () => ({ version: pkg.version }),
       onMessage: { addListener: fn => listeners.push(fn) }, sendMessage: request }, action: { onClicked: { addListener: fn => actionListeners.push(fn) } },
     tabs: { onUpdated: { addListener: fn => updates.add(fn), removeListener: fn => updates.delete(fn) }, onRemoved: { addListener: fn => removals.add(fn), removeListener: fn => removals.delete(fn) },
-      reload: async id => { reloads.push(id); for (const fn of [...updates]) fn(id, { status: 'loading' }); if (autoCompleteReload) Promise.resolve().then(() => completeReload(id)); },
-      query: async () => tabs, get: async id => { const tab = { ...tabs.find(tab => tab.id === id) }; if (omitTabUrl) delete tab.url; return tab; }, create: async tab => { if (failOpen) throw Error('cannot-open'); tabs.push({ ...tab, id: tabs.length + 10, windowId: 1 }); },
+      reload: async id => { reloads.push(id); for (const fn of [...updates]) fn(id, { status: 'loading' }); },
+      get: async id => { const tab = { ...tabs.find(tab => tab.id === id) }; if (omitTabUrl) delete tab.url; return tab; }, create: async tab => { if (failOpen) throw Error('cannot-open'); tabs.push({ ...tab, id: tabs.length + 10, windowId: 1 }); },
       update: async (id, change) => { tabUpdates.push({ id, ...change }); return Object.assign(tabs.find(tab => tab.id === id), change); } },
     windows: { update: async () => {} } };
   vm.runInNewContext(fs.readFileSync(path.join(import.meta.dirname, '../../src/extension/background.js'), 'utf8'), {
@@ -57,27 +57,23 @@ function extension(initial = {}) {
   }
   const command = (action, patch) => chrome.runtime.sendMessage({ channel: 'bilismooth-settings', action, patch });
   return { store, writes, messages, content, command, tabs, actionListeners, reloads, tabUpdates, updates, removals, completeReload, sender, request, changes,
-    hideTabUrl(value) { omitTabUrl = value; }, autoCompleteReload(value) { autoCompleteReload = value; },
+    hideTabUrl(value) { omitTabUrl = value; },
     setViewVersion(value) { viewVersion = value; },
     failWrite(value) { failWrite = value; }, failRead(value) { failRead = value; }, failOpen(value) { failOpen = value; } };
 }
-test('one-time migration preserves old preferences and rollback records without trusting obsolete experiments', async () => {
-  // Import uses the record shape; the historical storage key is irrelevant.
-  const legacy = { enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[5], theme: 'light', preemptive: true, schemaVersion: 3 };
-  const h = extension({ 'prior.preferences': legacy, bilismoothTheme: 'dark' });
-  const { result } = await h.command('read');
-  assert.equal(result.enabled, false); assert.equal(result.selection, 'fixed'); assert.equal(result.pcdnHost, legacy.pcdnHost);
-  assert.equal(result.theme, 'dark'); assert.equal(result.preemptive, undefined);
-  assert.deepEqual(h.store['prior.preferences'], legacy); assert.deepEqual(h.store['bilismooth.config.import.v4'].config, legacy);
-  await h.command('patch', { theme: 'light' }); await h.command('read');
-  assert.equal(h.store[migration.key].theme, 'light'); assert.equal(h.store.bilismoothTheme, 'dark');
-  assert.deepEqual(h.store['prior.preferences'], legacy);
+test('a first read writes the defaults and leaves every other stored value alone', async () => {
+  const other = { enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[5] };
+  const h = extension({ 'another.record': other, bilismoothMotion: false });
+  assert.deepEqual((await h.command('read')).result, settings.normalize());
+  assert.deepEqual(h.store, { 'another.record': other, bilismoothMotion: false, [migration.key]: settings.normalize() });
+  await h.command('read');
+  assert.equal(h.writes.length, 1, 'later reads write nothing');
 });
 
 test('earlier accent and entry choices map to their new equivalent or reset; playback settings are untouched', () => {
-  const old = settings.normalize({ enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[2], mode: 'force', theme: 'dark', accent: 'bili', floatingEntryType: 'status-logo', floatingFields: ['speed'] });
+  const old = settings.normalize({ enabled: false, selection: 'fixed', pcdnHost: settings.candidatePool[2], theme: 'dark', accent: 'bili', floatingEntryType: 'status-logo', floatingFields: ['speed'] });
   assert.equal(old.accent, 'blue'); assert.equal(old.floatingEntryType, 'icon'); assert.equal('floatingFields' in old, false);
-  assert.deepEqual([old.enabled, old.selection, old.pcdnHost, old.mode, old.theme], [false, 'fixed', settings.candidatePool[2], 'force', 'dark']);
+  assert.deepEqual([old.enabled, old.selection, old.pcdnHost, old.theme], [false, 'fixed', settings.candidatePool[2], 'dark']);
   assert.equal(settings.normalize({ accent: 'violet', floatingEntryType: 'resolution' }).accent, 'blue');
   assert.equal(settings.normalize({ accent: 'violet', floatingEntryType: 'resolution' }).floatingEntryType, 'icon');
 });
@@ -101,15 +97,27 @@ test('teal saved before schema 5 becomes blue once; teal chosen afterwards stays
 });
 
 test('saved Akamai fixed routes migrate to automatic selection and cannot be selected again', async () => {
-  for (const [key, host] of [[migration.key, 'upos-hz-mirrorakam.akamaized.net'], ['prior.preferences', 'upos-sz-mirrorakam.akamaized.net']]) {
+  for (const host of ['upos-hz-mirrorakam.akamaized.net', 'upos-sz-mirrorakam.akamaized.net']) {
     const saved = { enabled: true, selection: 'fixed', pcdnHost: host, lang: 'en' };
-    const h = extension({ [key]: saved }), { result } = await h.command('read');
+    const h = extension({ [migration.key]: saved }), { result } = await h.command('read');
     assert.equal(result.selection, 'auto'); assert.equal(result.pcdnHost, settings.defaults.pcdnHost);
     assert.equal(result.lang, 'en'); assert.equal(h.store[migration.key].selection, 'auto');
     assert.equal(settings.normalize(saved).selection, 'auto');
     assert.equal(settings.isCdnHost(host), false); assert.equal(settings.patch({ pcdnHost: host }).pcdnHost, undefined);
     assert.equal(settings.fixedHosts.includes(host), false);
   }
+});
+
+test('a 2.8.x record with mode off still means Bilibili default, and a new choice turns routing back on', async () => {
+  const current = settings.normalize({ lang: 'en' });
+  const h = extension({ [migration.key]: { ...current, mode: 'off', rewriteAkamai: true } }), { result } = await h.command('read');
+  assert.deepEqual([result.enabled, result.lang, 'mode' in result, 'rewriteAkamai' in result], [false, 'en', false, false]);
+  await h.command('patch', { theme: 'dark' });
+  assert.deepEqual([h.store[migration.key].enabled, h.store[migration.key].theme], [false, 'dark'], 'another setting keeps the choice');
+  await h.command('patch', { enabled: true, selection: 'fixed', pcdnHost: settings.candidatePool[2] });
+  const chosen = (await h.command('read')).result;
+  assert.deepEqual([chosen.enabled, chosen.selection, chosen.pcdnHost], [true, 'fixed', settings.candidatePool[2]]);
+  for (const mode of ['bad-only', 'force']) assert.equal(settings.normalize({ ...current, mode }).enabled, true, mode);
 });
 
 test('simultaneous video-tab patches serialize and preserve unrelated settings', async () => {
@@ -135,10 +143,10 @@ test('early unchanged save still completes the authoritative startup handshake',
 });
 test('ordinary save failure is acknowledged; later retry can succeed', async () => {
   const h = extension({ [migration.key]: settings.normalize() }), page = h.content(); await flush(); h.failWrite(true);
-  page.message({ __bilismoothConfig: 'save', patch: { mode: 'force' }, id: 'failed' }); await flush();
-  assert.equal(page.posted.find(row => row.id === 'failed').ok, false); assert.equal(h.store[migration.key].mode, 'bad-only');
-  h.failWrite(false); page.message({ __bilismoothConfig: 'save', patch: { mode: 'force' }, id: 'retry' }); await flush();
-  assert.equal(page.posted.find(row => row.id === 'retry').ok, true); assert.equal(h.store[migration.key].mode, 'force');
+  page.message({ __bilismoothConfig: 'save', patch: { mcdnStrategy: 'replace' }, id: 'failed' }); await flush();
+  assert.equal(page.posted.find(row => row.id === 'failed').ok, false); assert.equal(h.store[migration.key].mcdnStrategy, 'proxy-all');
+  h.failWrite(false); page.message({ __bilismoothConfig: 'save', patch: { mcdnStrategy: 'replace' }, id: 'retry' }); await flush();
+  assert.equal(page.posted.find(row => row.id === 'retry').ok, true); assert.equal(h.store[migration.key].mcdnStrategy, 'replace');
 });
 test('an unreachable background keeps saved settings usable and reports why the dashboard cannot open', async () => {
   const h = extension({ [migration.key]: settings.normalize({ lang: 'en' }) }), page = h.content({ unreachable: true }); await flush();
@@ -158,10 +166,10 @@ test('read failure is visible and does not reset stored settings', async () => {
 });
 test('rapid writes never broadcast obsolete intermediate values', async () => {
   const h = extension({ [migration.key]: settings.normalize() }), page = h.content(); await flush(); page.posted.length = 0;
-  page.message({ __bilismoothConfig: 'save', patch: { mode: 'force' }, id: 'first' });
-  page.message({ __bilismoothConfig: 'save', patch: { mode: 'bad-only' }, id: 'last' }); await flush();
-  assert.equal(h.store[migration.key].mode, 'bad-only');
-  assert.equal(page.posted.some(row => row.__bilismoothConfig === 'config' && row.config.mode === 'force'), false);
+  page.message({ __bilismoothConfig: 'save', patch: { mcdnStrategy: 'replace' }, id: 'first' });
+  page.message({ __bilismoothConfig: 'save', patch: { mcdnStrategy: 'proxy-all' }, id: 'last' }); await flush();
+  assert.equal(h.store[migration.key].mcdnStrategy, 'proxy-all');
+  assert.equal(page.posted.some(row => row.__bilismoothConfig === 'config' && row.config.mcdnStrategy === 'replace'), false);
 });
 test('toolbar reuses one control tab and associates the explicitly invoked video', async () => {
   const h = extension();
@@ -174,7 +182,7 @@ test('toolbar reuses one control tab and associates the explicitly invoked video
 test('legacy reload waits for the new document before selecting an explicitly invoked video', async () => {
   const h = extension();
   h.actionListeners[0]({ id: 7, url: 'https://www.bilibili.com/video/BVone' }); await flush();
-  h.tabs[0].url += '#settings'; h.setViewVersion(undefined); h.hideTabUrl(true); h.autoCompleteReload(false);
+  h.tabs[0].url += '#settings'; h.setViewVersion(undefined); h.hideTabUrl(true);
   h.actionListeners[0]({ id: 9, url: 'https://www.bilibili.com/video/BVtwo' }); await flush();
   assert.deepEqual(h.reloads, [h.tabs[0].id]);
   assert.equal(h.messages.filter(row => row.action === 'select-tab').length, 0, 'no commands reach the loading legacy document');
@@ -186,14 +194,14 @@ test('legacy reload waits for the new document before selecting an explicitly in
   assert.equal(h.tabs.length, 1); assert.equal(h.updates.size, 0); assert.equal(h.removals.size, 0);
 });
 test('floating entry opens one dashboard associated with sender tab and acknowledges real failures', async () => {
-  const h = extension({ bilismoothMotion: false }), page = h.content(); await flush();
+  const h = extension(), page = h.content(); await flush();
   page.message({ __bilismoothFloating: 'open-control', id: 'first', tabId: 999 }); await flush();
   assert.equal(h.tabs.length, 1); assert.match(h.tabs[0].url, /\?tab=27$/);
   assert.equal(page.posted.find(row => row.id === 'first').ok, true);
   h.sender.tab.id = 28; page.message({ __bilismoothFloating: 'open-control', id: 'second' }); await flush();
   assert.equal(h.tabs.length, 1); assert.equal(h.messages.find(row => row.action === 'select-tab').tabId, 28);
   assert.equal(page.posted.find(row => row.id === 'second').ok, true);
-  const failing = extension({ bilismoothMotion: false }), failedPage = failing.content(); failing.failOpen(true);
+  const failing = extension(), failedPage = failing.content(); failing.failOpen(true);
   failedPage.message({ __bilismoothFloating: 'open-control', id: 'failure' }); await flush();
   assert.equal(failedPage.posted.find(row => row.id === 'failure').ok, false); assert.equal(failing.tabs.length, 0);
 });

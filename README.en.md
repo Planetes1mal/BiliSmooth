@@ -17,7 +17,7 @@ https://github.com/user-attachments/assets/b77ef928-578d-4daf-9b2a-bfd4483d183d
 
 - **Status beside the video:** see download speed, buffered time and the active server in a control you can drag, dock, collapse or turn off.
 - **Buffer adjusted for playback speed:** 20 seconds of buffered video shows as about 10 seconds at 2× speed.
-- **Automatic or manual server choice:** with Automatic, a video starts on the fastest server recently measured in your region, and other servers are compared when playback gets stuck. You can also keep a fixed server.
+- **Automatic or manual server choice:** with Automatic, a video starts on the fastest server recently measured in your region, and other servers are compared when playback gets stuck. You can also keep a fixed server; if it is unavailable, Bilibili's servers are used.
 - **Your own servers:** add upos or bcache hosts on the Servers page. They join automatic speed tests, and each tested server shows which quality it likely covers.
 - **A separate dashboard:** view download history and server information, adjust settings, and choose Chinese or English with a light or dark theme.
 
@@ -46,7 +46,7 @@ Download the BiliSmooth installation ZIP, rather than GitHub's **Source code** a
 
 ## Use
 
-Open a Bilibili video as usual. The server is set to “Automatic” by default. Hover over the floating control for metrics, or click it to choose a server or test speed. Choosing a fixed server pauses automatic switching. Choose what the collapsed control shows in the dashboard's settings.
+Open a Bilibili video as usual. The server is set to “Automatic” by default. Hover over the floating control for metrics, or click it to choose a server or test speed. Choosing a fixed server downloads videos from it and pauses automatic switching. Choose what the collapsed control shows in the dashboard's settings.
 
 To go back to Bilibili's own server choice, choose “Bilibili default” in the floating control and refresh the page when prompted.
 

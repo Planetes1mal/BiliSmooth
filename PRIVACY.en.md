@@ -22,7 +22,7 @@ The extension reads playback information through page scripts and uses browser A
 
 ## Local storage and retention
 
-- **Extension storage:** playback and appearance settings (including up to 8 server hostnames you add), motion preferences, and a backup when older preferences are imported. The extension does not synchronize them to cloud storage.
+- **Extension storage:** playback and appearance settings (including up to 8 server hostnames you add) and motion preferences. The extension does not synchronize them to cloud storage.
 - **Bilibili website storage:** startup preferences, panel position, and CDN host comparison results and failure times. These are stored in the site's `localStorage`, which scripts on that same website can also read. Complete signed media addresses are not stored here.
 - **Page memory:** current playback information, complete media addresses, request state, and recent diagnostic records. Refreshing or closing the video page releases that page's session data; display copies held by the dashboard are released when the dashboard closes. Settings and caches written to local storage remain separately.
 

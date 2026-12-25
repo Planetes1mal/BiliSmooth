@@ -1,5 +1,3 @@
-// The page session: owns the kernel, the player observer and the settings sync, wires the
-// kernel's events into the session's accounting and publishes the runtime contract.
 import settings from '../core/settings.js';
 import { create as createCatalog } from '../core/media-observer.js';
 import { createKernel as defaultCreateKernel } from './playback-kernel.js';
@@ -13,11 +11,9 @@ import { createTransferAccounting } from './transfer-accounting.js';
 import { createPlayerObserver } from './player-observer.js';
 import { createRuntimeContract } from './ui-contract.js';
 
-const sessions = new WeakMap();
 const knownTransports = new Set(['bluetooth', 'cellular', 'ethernet', 'wifi', 'wimax']);
 
 export function createSession({ scope, version = 'dev', createKernel = defaultCreateKernel } = {}) {
-  if (sessions.has(scope)) return sessions.get(scope);
   const document = scope.document, json = scope.JSON || JSON;
   const nativeParse = json.parse, nativeStringify = json.stringify;
   const clone = value => Reflect.apply(nativeParse, json, [Reflect.apply(nativeStringify, json, [value])]);
@@ -42,9 +38,9 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
     if (!event || typeof event !== 'object') return;
     switch (event.type) {
       case 'payload':
-        sync.markPayloadObserved(); catalog.collect(event.original); catalog.collect(event.prepared || event.payload);
+        sync.markPayloadObserved(); catalog.collect(event.original);
+        if (event.prepared !== event.original) catalog.collect(event.prepared);
         startup.mark('firstPlayinfoAt'); log('playinfo', { source: event.source }); return;
-      case 'config': sync.adopt(event.config); return;
       case 'request': transfers.onRequest(event); return;
       case 'progress': case 'transfer': transfers.onTransfer(event); return;
       case 'switch': if (event.scope === 'video') transfers.noteSwitch(); break;
@@ -59,7 +55,6 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
     observer.refresh(); if (observer.availability() && reason === 'manual') return false;
     networkTransport = connectionType();
     networkEpoch++; speed.reset();
-    // In-flight observations and the current media catalog survive network re-evaluation.
     kernel.resetNetwork(); log('network-reset', { reason }); notify(); return true;
   }
   function clearData() {
@@ -80,7 +75,6 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
   }
   const runtime = createRuntimeContract({ version, document, now, wallNow, settings, sync, observer, meta, speed, transfers, episodes, startup, events, kernel, listeners, clone, notify,
     actions: { resetNetwork, clearData, networkEpoch: () => networkEpoch, sampledAt: () => sampledAt } });
-  sessions.set(scope, runtime);
 
   scope.addEventListener('message', event => {
     if (event.source !== scope || event.origin !== scope.location.origin) return;
@@ -89,8 +83,6 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
   document.addEventListener('visibilitychange', () => observer.onVisibilityChange());
   scope.addEventListener('online', () => resetNetwork('online'));
   connection?.addEventListener('change', () => {
-    // This event also reports throughput/RTT estimates. Those measurements must
-    // not discard playback evidence for the current network.
     const previous = networkTransport; networkTransport = connectionType();
     if (previous && networkTransport && previous !== networkTransport) resetNetwork('connection-change');
   });

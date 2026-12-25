@@ -1,5 +1,3 @@
-// MAIN-world entry of the playback bundle. Publishes the runtime contract as BiliSmoothRuntime
-// and the settings module as BiliSmoothSettings for the UI scripts that follow in the bundle.
 import settings from '../core/settings.js';
 import { createSession } from './session.js';
 import { installControlBridge } from './control-bridge.js';

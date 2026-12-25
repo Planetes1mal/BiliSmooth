@@ -5,8 +5,6 @@
   let loaded = false, cached = null, revision = 0, writes = Promise.resolve();
   const post = data => window.postMessage(data, location.origin);
   const unreachable = error => /Receiving end does not exist|Could not establish connection/i.test(error?.message || '');
-  // A starting worker can miss one message. Retry briefly before treating the
-  // background as unavailable; other errors are real replies and are not retried.
   async function background(message) {
     for (const delay of [250, 1000, 0]) {
       try { return await api.runtime.sendMessage(message); }
@@ -21,9 +19,7 @@
     let response;
     try { response = await background({ channel: 'bilismooth-settings', action, patch }); }
     catch (error) {
-      if (!unreachable(error) || !migration || !settings) throw error;
-      // Same read/merge/write as the background. Saved settings stay usable
-      // when Chrome cannot start the worker; only cross-tab queuing is lost.
+      if (!unreachable(error)) throw error;
       const current = await migration.read(api.storage.local);
       return action === 'patch' ? migration.write(api.storage.local, { ...current, ...settings.patch(patch) }) : current;
     }
@@ -53,9 +49,8 @@
     const serial = ++revision;
     writes = writes.catch(() => {}).then(async () => {
       try {
-        cached = await authority('patch', message.patch || message.config); loaded = true;
+        cached = await authority('patch', message.patch); loaded = true;
         post({ __bilismoothConfig: 'saved', id: message.id, ok: true });
-        // Unchanged writes have no storage event to complete the startup handshake.
         if (serial === revision) push();
       } catch {
         post({ __bilismoothConfig: 'saved', id: message.id, ok: false });
@@ -65,7 +60,6 @@
   api.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.bilismoothMotion) void pushMotion();
     if (area !== 'local' || !changes[key]) return;
-    // Read latest authority after pending saves; never replay old event values.
     void writes.catch(() => {}).then(read);
   });
   const pending = new Map();
@@ -75,7 +69,6 @@
     clearTimeout(request.timer); pending.delete(event.data.id);
     request.reply(event.data.ok ? { ok: true, result: event.data.result } : { ok: false, error: event.data.error || 'command-failed' });
   });
-  // The page bridge owns the command whitelist; this script only relays the extension's own messages.
   api.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== api.runtime.id || message?.channel !== 'bilismooth' || typeof message.action !== 'string') return;
     if (pending.size >= 8) { reply({ ok: false, error: 'busy' }); return; }

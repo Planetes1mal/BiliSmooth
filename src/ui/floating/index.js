@@ -1,6 +1,3 @@
-// The floating control on Bilibili video pages: a collapsed entry, a hover preview and a panel, in one
-// shadow root. It reads BiliSmoothRuntime (src/page/ui-contract.js) and BiliSmoothSettings, and nothing else
-// from the core. Placement, dragging and visibility rules are ported from the previous control.
 import tokens from '../shared/tokens.css';
 import css from './floating.css';
 import { translator } from '../shared/strings.js';
@@ -12,22 +9,23 @@ import { viewport, viewportMarker, within, corner, snapCandidate, fullscreen, cr
 const POSITION_KEY = 'bilismooth.panel.position.v3';
 const ORDER = { edge: 0, preview: 1, panel: 2 };
 const CORNERS = ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'];
-const SETTLE_MS = 5000;
+const SETTLE_MS = 5000, SCAN_INTERVAL_MS = 150;
 const WIDTH = { preview: 256, panel: 312 };
 
 function boot(scope) {
   const document = scope.document, runtime = scope.BiliSmoothRuntime, settings = scope.BiliSmoothSettings, engine = scope.BiliSmoothMotion;
   if (!document || !runtime || !settings || scope.BiliSmoothFloating) return;
+  if (!/^(?:www\.)?bilibili\.com$/i.test(scope.location.hostname)) { scope.BiliSmoothFloating = { resetPosition: () => true }; return; }
   const darkQuery = scope.matchMedia('(prefers-color-scheme: dark)'), reduceQuery = scope.matchMedia('(prefers-reduced-motion: reduce)');
-  const cleanups = [], opening = new Map();
+  const opening = new Map();
   let host, shadow, protection, snapHint, domObserver;
   let mounted = false, suspended = false, phase = 'edge', view = {}, t = translator('zh'), motionPreference = true;
   let hoverTimer = null, pointerInside = false, previewDismissed = false, touchEntry = false, suppressFocus = false, suppressClickUntil = 0;
   let drag = null, deferredLayout = false, positionAnimation = null, morph = null, morphSerial = 0;
   let anchor = null, snapped = { x: null, y: null }, preference = 'bottomRight', lastPlacement = null, settle = null;
   let menu = null, busy = false, feedback = { text: '', tone: '', kind: '' }, route = '', generation = null, wasFullscreen = false, testSeen = false;
+  let scannedAt = -Infinity, scannedBounds = '', scanTimer = null;
   let renderFrame = null, layoutFrame = null, hostSize = '', unsubscribe = null, openingSerial = 0, signature = '';
-  // Settings → Floating control → Show on video pages; off leaves the control unmounted until it is turned on again.
   let allowed = runtime.getConfig().showFloating !== false;
 
   try {
@@ -36,18 +34,16 @@ function boot(scope) {
       anchor = { x: saved.x, y: saved.y, xSide: saved.xSide, ySide: saved.ySide };
       snapped = { x: ['left', 'right'].includes(saved.snapX) ? saved.snapX : null, y: ['top', 'bottom'].includes(saved.snapY) ? saved.snapY : null };
     } else if (CORNERS.includes(saved?.anchor)) preference = saved.anchor;
-  } catch { /* An unreadable position falls back to the default corner. */ }
+  } catch {}
 
   const $ = id => shadow?.getElementById(id);
-  const listen = (target, name, callback, options) => { target.addEventListener(name, callback, options); cleanups.push(() => target.removeEventListener(name, callback, options)); };
+  const listen = (target, name, callback, options) => target.addEventListener(name, callback, options);
   const motionOn = () => host?.dataset.motion === 'on' && !!engine?.animate;
   const setText = (node, value) => { if (node && node.textContent !== value) node.textContent = value; };
   const setHtml = (node, value) => { if (node && node.dataset.html !== value) { node.innerHTML = value; node.dataset.html = value; } };
 
-  // Only video, bangumi and list playback paths get a control, with or without a language prefix (/en/, /zh-Hans/),
-  // and only while the setting allows it.
   function routeKey() {
-    if (!allowed || !/^(?:www\.)?bilibili\.com$/i.test(scope.location.hostname)) return '';
+    if (!allowed) return '';
     const path = scope.location.pathname;
     if (/^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?(?:video\/(?:BV[a-z0-9]+|av\d+)|bangumi\/play\/(?:ep|ss)\d+)\/?$/i.test(path)) return path;
     if (!/^\/(?:[a-z]{2}(?:-[A-Za-z]{2,4})?\/)?list\/(?:watchlater|ml\d+)\/?$/i.test(path)) return '';
@@ -55,16 +51,14 @@ function boot(scope) {
     return video ? path + '?' + video : '';
   }
   function persistPlacement() {
-    try { scope.localStorage.setItem(POSITION_KEY, JSON.stringify(anchor ? { ...anchor, snapX: snapped.x, snapY: snapped.y } : { anchor: preference })); } catch { /* Storage may be blocked. */ }
+    try { scope.localStorage.setItem(POSITION_KEY, JSON.stringify(anchor ? { ...anchor, snapX: snapped.x, snapY: snapped.y } : { anchor: preference })); } catch {}
   }
   function captureAnchor(rect, chooseSides = false, bounds = viewport(scope)) {
     const xSide = chooseSides || !anchor ? (rect.x + rect.width / 2 < bounds.left + bounds.width / 2 ? 'left' : 'right') : anchor.xSide;
     const ySide = chooseSides || !anchor ? (rect.y + rect.height / 2 < bounds.top + bounds.height / 2 ? 'top' : 'bottom') : anchor.ySide;
     anchor = { xSide, ySide, x: rect.x + (xSide === 'right' ? rect.width : 0), y: rect.y + (ySide === 'bottom' ? rect.height : 0) };
-    host.dataset.anchor = xSide + '-' + ySide;
   }
 
-  // ——— Markup ———
   function create() {
     host = document.createElement('div');
     host.id = 'bilismooth-floating';
@@ -83,7 +77,7 @@ function boot(scope) {
         <header id="grip" class="grip">${brand}<b>BiliSmooth</b>
           <button id="more" class="ibtn" type="button" aria-haspopup="menu" aria-expanded="false">${icon('dots')}</button>
           <button id="collapse" class="ibtn" type="button">${icon('down')}</button></header>
-        <div id="server-menu" class="menu servers" role="menu" hidden></div>
+        <div id="server-menu" class="menu" role="menu" hidden></div>
         <div id="more-menu" class="menu more" role="menu" hidden>
           <div class="group" data-t="moveTo"></div>
           <div class="corners">${CORNERS.map(name => `<button class="opt" type="button" role="menuitem" data-corner="${name}" data-t="${name}"></button>`).join('')}</div>
@@ -96,7 +90,7 @@ function boot(scope) {
             <div class="metric"><p data-t="buffered"></p><div class="val"><strong id="buffer"></strong><span data-t="seconds"></span></div></div></div>
           <div class="field"><span id="server-label" data-t="server"></span>
             <button id="server" class="select" type="button" aria-haspopup="menu" aria-expanded="false" aria-labelledby="server-label server-value"><span id="server-value"></span>${icon('down')}</button></div>
-          <div class="serving" id="serving"><span data-t="serving"></span><strong id="serving-name"></strong></div>
+          <div class="serving"><span data-t="serving"></span><strong id="serving-name"></strong></div>
           <p class="host-line" id="serving-host"></p>
           <div class="notice warn" id="reload-notice" hidden><p data-t="applyReloadDetail"></p><button class="btn primary" type="button" data-action="reload" data-t="reload"></button></div>
           <div class="notice error" id="save-notice" hidden><p data-t="saveFailedDetail"></p><button class="btn primary" type="button" data-action="save-retry" data-t="retry"></button></div>
@@ -106,7 +100,6 @@ function boot(scope) {
         </div>
       </section>`;
     snapHint = document.createElement('div');
-    snapHint.dataset.bilismoothSnapHint = '';
     snapHint.setAttribute('aria-hidden', 'true');
     snapHint.inert = true;
     snapHint.style.cssText = 'all:initial;display:none;position:fixed;pointer-events:none;box-sizing:border-box;z-index:2147482999;border:1.5px dashed currentColor;border-radius:8px;background:color-mix(in srgb,currentColor 8%,transparent);opacity:.6;';
@@ -115,7 +108,6 @@ function boot(scope) {
     wire();
   }
 
-  // ——— Rendering ———
   function stateIcon(tone, state) {
     if (state === 'paused') return icon('pause');
     if (state === 'ended') return icon('stop');
@@ -124,18 +116,11 @@ function boot(scope) {
     return wave;
   }
   function entryMarkup(type, state, tone) {
-    const dot = `<i class="dot"></i>`, speed = format.speed(view), seconds = format.buffer(view);
-    const blocked = state === 'blocked', unknownMetrics = blocked || !view.media?.present;
+    const dot = `<i class="dot"></i>`;
     if (type === 'icon') return { round: true, html: mark + (state === 'paused' ? '' : dot) };
-    if (blocked) return { html: dot + `<span class="word">${t(statusKeys(view, state).title)}</span>` };
+    if (state === 'blocked') return { html: dot + `<span class="word">${t(statusKeys(view, state).title)}</span>` };
     if (state === 'ended') return { html: icon('stop') + `<span class="word">${t('ended')}</span>` };
-    const lead = state === 'paused' ? icon('pause') : dot;
-    const speedText = unknownMetrics || !speed ? format.DASH : speed.unit === 'MB/s' ? speed.mb.toFixed(1) : speed.value;
-    const speedPart = `${speedText}<small>${speed?.unit || 'MB/s'}</small>`;
-    const bufferPart = `${unknownMetrics || seconds === null ? format.DASH : Math.round(seconds)}<small>${t('seconds')}</small>`;
-    if (type === 'speed') return { html: lead + speedPart };
-    if (type === 'combined') return { html: lead + speedPart + '<span class="gap"></span>' + bufferPart };
-    return { html: lead + bufferPart };
+    return { html: (state === 'paused' ? icon('pause') : dot) + format.entryNumbers(type, view, t) };
   }
   function renderState(node, keys, state) {
     node.dataset.tone = keys.tone;
@@ -147,8 +132,7 @@ function boot(scope) {
     return choice === 'auto' ? t('automatic') : choice === 'default' ? t('biliDefault') : format.serverName(choice, view.config?.lang) || format.DASH;
   }
   function hosts() {
-    const config = view.config || {};
-    return [...new Set([...(settings.fixedHosts || []), ...(view.allowedHosts || []), config.pcdnHost].filter(value => settings.isCdnHost(value)))];
+    return [...new Set([...view.allowedHosts, view.config.pcdnHost])];
   }
   function renderMenu(choice) {
     const lang = view.config?.lang;
@@ -157,35 +141,30 @@ function boot(scope) {
       hosts().map(host => option(host, format.serverName(host, lang), format.hostLabel(host))).join(''));
   }
   function render() {
-    // Concealed (full screen, small viewport): nothing to draw until the control shows again.
     if (!mounted || suspended || document.hidden || (host.hidden && host.dataset.hiddenReason)) { syncMotion(); return; }
     if (routeKey() !== route) { syncLifecycle(); return; }
     view = runtime.getViewState();
-    view.config ||= runtime.getConfig();
     const config = view.config;
     t = translator(config.lang);
     if (generation !== null && view.mediaGeneration != null && generation !== view.mediaGeneration) { generation = view.mediaGeneration; setPhase('edge', { animate: false }); clearTestFeedback(); }
     else if (view.mediaGeneration != null) generation = view.mediaGeneration;
     host.dataset.theme = config.theme === 'dark' || (config.theme !== 'light' && darkQuery.matches) ? 'dark' : 'light';
-    host.dataset.accent = settings.accents?.includes(config.accent) ? config.accent : 'blue';
+    host.dataset.accent = config.accent;
     host.lang = config.lang === 'en' ? 'en' : 'zh-CN';
     const state = projectPlayback(view, true), keys = statusKeys(view, state), blocked = state === 'blocked';
     host.dataset.state = state;
     for (const node of shadow.querySelectorAll('[data-t]')) setText(node, t(node.dataset.t));
 
-    // Entry
-    const entry = entryMarkup(settings.floatingEntryTypes?.includes(config.floatingEntryType) ? config.floatingEntryType : 'icon', state, keys.tone);
+    const entry = entryMarkup(config.floatingEntryType, state, keys.tone);
     $('entry').classList.toggle('round', !!entry.round);
     $('entry').dataset.tone = keys.tone;
     setHtml($('entry'), entry.html);
     $('entry').setAttribute('aria-label', 'BiliSmooth · ' + t(keys.title) + ' · ' + t('entryLabel'));
     $('entry').title = t('moveHint');
-    // A changed entry width moves the control; lay out again.
     const nextSignature = JSON.stringify([config.floatingEntryType, config.lang, $('entry').textContent.length]);
     if (signature && nextSignature !== signature && phase === 'edge') queueLayout();
     signature = nextSignature;
 
-    // Preview
     renderState($('preview-state'), keys, state);
     const speed = format.speed(view), seconds = format.buffer(view), present = view.media?.present && !blocked;
     setText($('preview-speed'), present && speed ? speed.value + ' ' + speed.unit : format.DASH);
@@ -195,7 +174,6 @@ function boot(scope) {
     $('preview-copy').hidden = !blocked;
     $('preview').setAttribute('aria-label', 'BiliSmooth · ' + t(keys.title));
 
-    // Panel
     renderState($('panel-state'), keys, state);
     setText($('speed'), present && speed ? speed.value : format.DASH);
     setText($('speed-unit'), speed?.unit || 'MB/s');
@@ -220,14 +198,11 @@ function boot(scope) {
     $('collapse').setAttribute('aria-label', t('collapse')); $('collapse').title = t('collapse');
     $('panel').setAttribute('aria-label', t('panelLabel'));
     $('grip').title = t('moveHint');
-    for (const node of shadow.querySelectorAll('[data-corner]')) node.setAttribute('aria-current', String(!anchor && node.dataset.corner === preference));
 
-    // Feedback: an action's result, the speed test the user started, or a settings read failure. A test result is
-    // taken only after that test was seen running, then kept as it is, so a later automatic test never shows as it.
     if (feedback.kind === 'test') {
       const result = testResult(view, t, value => format.serverName(value, config.lang));
       if (result?.key === 'testing') testSeen = true;
-      else if (result && testSeen) setFeedback(result.text, 'ok', 'test-done');
+      else if (testSeen) setFeedback(result?.text || '', result && result.key !== 'none' ? 'ok' : '', 'test-done');
     }
     const readFailed = view.reloadReasons?.includes('storage-read-failed');
     if (!feedback.text && readFailed) setFeedback(t('readFailedPanel'), 'error', 'read');
@@ -246,7 +221,6 @@ function boot(scope) {
     renderFrame = scope.requestAnimationFrame(() => { renderFrame = null; render(); });
   }
 
-  // ——— Motion and visibility ———
   function syncMotion() {
     if (!host) return;
     const on = motionPreference && !reduceQuery.matches && !document.hidden && !suspended && !host.hidden;
@@ -276,29 +250,22 @@ function boot(scope) {
     hideSnapHint();
     if (drag) finishDrag(null, true);
     host.hidden = true;
-    host.inert = true;
-    host.dataset.visible = 'false';
     host.dataset.hiddenReason = reason;
     syncMotion();
   }
   function showAt(at) {
     const bounds = viewport(scope);
     if (lastPlacement && (lastPlacement.x !== at.x || lastPlacement.y !== at.y) && menu === 'server') closeMenu();
-    host.dataset.edge = at.x + at.width / 2 >= bounds.left + bounds.width / 2 ? 'right' : 'left';
     host.style.left = (at.x - bounds.originX) / bounds.scaleX + 'px';
     host.style.top = (at.y - bounds.originY) / bounds.scaleY + 'px';
     host.hidden = false;
-    host.inert = false;
-    host.dataset.visible = 'true';
     host.dataset.hiddenReason = '';
     lastPlacement = at;
     syncMotion();
   }
 
-  // ——— Snapping ———
   function hideSnapHint() {
     if (snapHint) snapHint.style.display = 'none';
-    if (host) host.dataset.snapReady = 'false';
   }
   function showSnapHint(rect) {
     const bounds = viewport(scope), next = snapCandidate(rect, bounds);
@@ -306,7 +273,6 @@ function boot(scope) {
     Object.assign(snapHint.style, { left: (next.x - bounds.originX) / bounds.scaleX + 'px', top: (next.y - bounds.originY) / bounds.scaleY + 'px',
       width: next.width / bounds.scaleX + 'px', height: next.height / bounds.scaleY + 'px', borderRadius: phase === 'edge' ? '20px' : '8px',
       color: scope.getComputedStyle(host).getPropertyValue('--accent-strong').trim(), display: 'block' });
-    host.dataset.snapReady = 'true';
   }
   function settlePosition() {
     const rect = host.getBoundingClientRect(), bounds = viewport(scope), next = snapCandidate(rect, bounds);
@@ -328,7 +294,6 @@ function boot(scope) {
     persistPlacement();
   }
 
-  // ——— Layout ———
   function visible() { return phase === 'edge' ? $('entry') : phase === 'preview' ? $('preview') : $('panel'); }
   function place(scan = true) {
     if (!mounted || suspended || !host) return;
@@ -340,11 +305,11 @@ function boot(scope) {
     if (document.hidden) { conceal('document-hidden'); return; }
     if (drag) { deferredLayout = true; return; }
     deferredLayout = false;
-    stopPositionAnimation(true);
+    stopPositionAnimation(false);
     const bounds = viewport(scope), maxHeight = Math.max(0, bounds.height - 2 * INSET), maxWidth = Math.max(0, bounds.width - 2 * INSET);
     if (maxWidth < 44 || maxHeight < 44) { conceal('viewport-too-small'); return; }
-    // Page regions matter only while a corner is being chosen or the placement settles.
-    if (scan && (!anchor || settling())) protection.scan();
+    const watching = scanTimer !== null || settling();
+    if (scan && (!anchor || watching)) scanRegions(bounds);
     const wasConcealed = host.hidden && !!host.dataset.hiddenReason;
     host.style.setProperty('--max-height', maxHeight / bounds.scaleY + 'px');
     host.hidden = false;
@@ -355,28 +320,38 @@ function boot(scope) {
       if (snapped.x) anchor.x = snapped.x === 'left' ? bounds.left + INSET : bounds.right - INSET;
       if (snapped.y) anchor.y = snapped.y === 'top' ? bounds.top + INSET : bounds.bottom - INSET;
       at = within({ x: anchor.x - (anchor.xSide === 'right' ? width : 0), y: anchor.y - (anchor.ySide === 'bottom' ? height : 0) }, width, height, bounds);
-      // The page keeps rendering after the first placement (the header arrives late): while the control settles,
-      // collapsed and untouched, a region that grows under it sends it to another corner.
-      if (settling() && phase === 'edge' && !pointerInside && !protection.safe(at, width, height, bounds)) chosen = true;
+      if (watching && phase === 'edge' && !pointerInside && !protection.safe(at, width, height, bounds)) chosen = true;
       else if (!settling()) settle = null;
     }
     if (chosen) {
       if (!anchor) settle = { until: scope.performance.now() + SETTLE_MS, x: scope.scrollX, y: scope.scrollY };
       at = chooseCorner(width, height, bounds);
+      snapped = { x: at.xSide, y: at.ySide };
     }
     showAt(at);
     captureAnchor(at, chosen, bounds);
     if (wasConcealed) queueRender();
     host.dataset.layoutRevision = String((Number(host.dataset.layoutRevision) || 0) + 1);
   }
-  // The preferred corner, then the others; when none is clear, the one that covers the least.
+  function scanRegions(bounds) {
+    const at = scope.performance.now(), current = Object.values(bounds).join(), wait = anchor && current === scannedBounds ? scannedAt + SCAN_INTERVAL_MS - at : 0;
+    if (wait > 0) { scanTimer ??= scope.setTimeout(() => { scannedAt = -Infinity; queueLayout(); }, wait); return; }
+    scope.clearTimeout(scanTimer);
+    scanTimer = null; scannedAt = at; scannedBounds = current;
+    protection.scan(anchor && settle);
+  }
+  function flushScan() {
+    if (scanTimer === null) return false;
+    const { left, top } = host.style;
+    scannedAt = -Infinity; place(true);
+    return host.style.left !== left || host.style.top !== top;
+  }
   function chooseCorner(width, height, bounds) {
     const candidates = [...new Set([preference, 'topRight', 'bottomLeft', 'topLeft', 'bottomRight'])].map(name => corner(name, width, height, bounds));
     return candidates.find(candidate => protection.safe(candidate, width, height, bounds))
       || candidates.reduce((best, candidate) => protection.covered(candidate, width, height) < protection.covered(best, width, height) ? candidate : best);
   }
-  // Settling ends after SETTLE_MS, on the first scroll, or as soon as the user touches the control.
-  function settling() { return !!settle && scope.performance.now() < settle.until && scope.scrollX === settle.x && scope.scrollY === settle.y; }
+  function settling() { return !!settle && scope.performance.now() < settle.until; }
   function queueLayout() {
     if (layoutFrame !== null || suspended) return;
     layoutFrame = scope.requestAnimationFrame(() => { layoutFrame = null; syncLifecycle(); if (mounted) place(true); });
@@ -391,10 +366,9 @@ function boot(scope) {
     if (changed) queueLayout();
   }
 
-  // ——— Phases ———
   function clearHover() { if (hoverTimer !== null) scope.clearTimeout(hoverTimer); hoverTimer = null; }
   function setPhase(next, { animate = true, focus = false, relayout = true } = {}) {
-    if (next !== 'edge') settle = null;
+    if (next !== 'edge') { flushScan(); settle = null; }
     if (!mounted || drag || (next !== 'edge' && fullscreen(scope))) return;
     clearHover();
     hideSnapHint();
@@ -404,7 +378,7 @@ function boot(scope) {
       return;
     }
     const old = visible().getBoundingClientRect(), oldPhase = phase, hadFocus = !!shadow.activeElement?.matches(':focus-visible');
-    stopPositionAnimation(true);
+    stopPositionAnimation(false);
     if (!anchor && !host.hidden) captureAnchor(host.getBoundingClientRect(), true);
     stopMorph();
     closeMenu();
@@ -413,7 +387,6 @@ function boot(scope) {
     $('entry').hidden = phase !== 'edge';
     $('preview').hidden = phase !== 'preview';
     $('panel').hidden = phase !== 'panel';
-    $('panel').inert = phase !== 'panel';
     $('entry').setAttribute('aria-expanded', String(phase !== 'edge'));
     $('preview').setAttribute('aria-expanded', String(phase === 'panel'));
     render();
@@ -429,29 +402,24 @@ function boot(scope) {
     }
     if ((focus || hadFocus) && !host.hidden) { suppressFocus = true; focusTarget().focus({ preventScroll: true }); suppressFocus = false; }
   }
-  function collapse() {
-    previewDismissed = pointerInside || !!shadow?.activeElement;
-    setPhase('edge');
-  }
   function scheduleRetraction() {
     clearHover();
     if (phase !== 'preview' || pointerInside || shadow.activeElement || drag) return;
     hoverTimer = scope.setTimeout(() => { hoverTimer = null; if (phase === 'preview' && !pointerInside && !shadow.activeElement) setPhase('edge'); }, 180);
   }
 
-  // ——— Menus ———
   function openMenu(name, focus = false) {
     closeMenu();
     menu = name;
     const node = name === 'server' ? $('server-menu') : $('more-menu'), trigger = name === 'server' ? $('server') : $('more');
     if (name === 'server') renderMenu(serverChoice(view.config));
+    else for (const item of node.querySelectorAll('[data-corner]')) item.setAttribute('aria-current', String(item.dataset.corner.toLowerCase() === snapped.y + snapped.x));
     node.hidden = false;
     if (name === 'server') placeServerMenu(node);
     trigger.setAttribute('aria-expanded', 'true');
     if (motionOn()) engine.animate(node, { opacity: [0, 1], transform: ['translateY(-4px)', 'none'] }, { duration: 0.14 });
     if (focus) (node.querySelector('[aria-checked=true],[aria-current=true]') || node.querySelector('.opt'))?.focus({ preventScroll: true });
   }
-  // The list opens below the select, or above it when the viewport has more room there.
   function placeServerMenu(node) {
     const bounds = viewport(scope), panel = $('panel').getBoundingClientRect(), select = $('server').getBoundingClientRect();
     const below = bounds.bottom - select.bottom - INSET, above = select.top - bounds.top - INSET, down = below >= 240 || below >= above;
@@ -470,19 +438,17 @@ function boot(scope) {
     if (focusTrigger) trigger.focus({ preventScroll: true });
   }
   function moveToCorner(name) {
+    if (drag) finishDrag(null, true);
     stopPositionAnimation(false);
     preference = name === 'reset' ? 'bottomRight' : name;
     anchor = null;
     snapped = { x: null, y: null };
     lastPlacement = null;
-    closeMenu();
     place(true);
     settle = null;
     persistPlacement();
-    if (!host.hidden) $('more').focus({ preventScroll: true });
   }
 
-  // ——— Actions ———
   function openDashboard() {
     const id = 'floating-' + Date.now() + '-' + ++openingSerial;
     return new Promise((resolve, reject) => {
@@ -492,13 +458,13 @@ function boot(scope) {
     });
   }
   async function act(name, value) {
-    if (busy) return false;
+    if (busy) return;
     busy = true;
     if (name !== 'test') setFeedback('', '', '');
     render();
     try {
       if (name === 'choose') {
-        if (value === 'auto' || value === 'default') runtime.setConfig(choicePatch(value, runtime.getConfig()));
+        if (value === 'auto' || value === 'default') runtime.setConfig(choicePatch(value));
         else if (!runtime.applyRoute(value)) throw new Error('invalid-route');
         await runtime.flushSettings();
       } else if (name === 'test') {
@@ -518,26 +484,22 @@ function boot(scope) {
         await runtime.flushSettings();
         scope.location.reload();
       }
-      return true;
     } catch (error) {
       if (name === 'dashboard') setFeedback(t(error?.message === 'background-unreachable' ? 'backgroundUnavailable' : 'openFailed'), 'error');
       else if (name === 'reload') setFeedback(t('reloadFailed'), 'error');
       else if (runtime.getViewState().settingsSave?.status !== 'error') setFeedback(t('actionFailed'), 'error');
-      return false;
     } finally {
       busy = false;
       render();
     }
   }
 
-  // ——— Dragging ———
   function moveTo(point) {
-    if (!host || host.hidden) return false;
+    if (!host || host.hidden) return;
     const rect = host.getBoundingClientRect(), next = within(point, rect.width, rect.height, viewport(scope));
     snapped = { x: null, y: null };
     showAt(next);
     captureAnchor(next);
-    return true;
   }
   function finishDrag(event, cancel = false) {
     if (!drag || (event && event.pointerId !== drag.id)) return;
@@ -545,6 +507,7 @@ function boot(scope) {
     drag = null;
     host.dataset.dragging = 'false';
     if (ended.mover.hasPointerCapture?.(ended.id)) ended.mover.releasePointerCapture(ended.id);
+    if (ended.held && !ended.moved) { ({ anchor, snapped } = ended.held); queueLayout(); }
     if (!cancel && deferredLayout) place(false);
     if (ended.moved) {
       suppressClickUntil = scope.performance.now() + 450;
@@ -557,13 +520,15 @@ function boot(scope) {
   function startDrag(event, mover) {
     if (event.button !== 0 || !event.isPrimary || drag) return;
     if (event.composedPath().some(node => node instanceof scope.Element && node !== mover && node.matches?.('button') && mover.contains(node))) return;
+    if (flushScan()) return;
     touchEntry = event.pointerType === 'touch' && phase === 'edge';
     clearHover();
+    const held = positionAnimation && { anchor, snapped };
     stopPositionAnimation(true);
     stopMorph();
     closeMenu();
     const rect = host.getBoundingClientRect();
-    drag = { id: event.pointerId, pointerType: event.pointerType, mover, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false };
+    drag = { held, id: event.pointerId, pointerType: event.pointerType, mover, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, moved: false };
     settle = null;
     host.dataset.dragging = 'pending';
     if (event.pointerType === 'mouse') event.preventDefault();
@@ -571,20 +536,18 @@ function boot(scope) {
   }
   function keyboardMove(event) {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return;
+    flushScan();
     event.preventDefault();
     clearHover();
+    if (event.key === 'Home') { moveToCorner('reset'); return; }
     stopPositionAnimation(true);
-    if (event.key === 'Home') { anchor = null; snapped = { x: null, y: null }; preference = 'bottomRight'; lastPlacement = null; place(true); settle = null; }
-    else {
-      const rect = host.getBoundingClientRect(), step = event.shiftKey ? 32 : 8;
-      moveTo({ x: rect.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0), y: rect.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0) });
-      captureAnchor(host.getBoundingClientRect(), true);
-      settle = null;
-    }
+    const rect = host.getBoundingClientRect(), step = event.shiftKey ? 32 : 8;
+    moveTo({ x: rect.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0), y: rect.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0) });
+    captureAnchor(host.getBoundingClientRect(), true);
+    settle = null;
     persistPlacement();
   }
 
-  // ——— Events ———
   function wire() {
     listen(shadow, 'pointerdown', event => {
       suppressClickUntil = 0;
@@ -613,7 +576,7 @@ function boot(scope) {
     listen($('more-menu'), 'click', event => {
       const target = event.target.closest('[data-corner],[data-action]');
       if (!target) return;
-      if (target.dataset.corner) moveToCorner(target.dataset.corner);
+      if (target.dataset.corner) { closeMenu(); moveToCorner(target.dataset.corner); if (!host.hidden) $('more').focus({ preventScroll: true }); }
       else { closeMenu(true); void act(target.dataset.action); }
     });
     for (const list of [$('server-menu'), $('more-menu')]) listen(list, 'keydown', event => {
@@ -625,7 +588,7 @@ function boot(scope) {
     });
     for (const node of shadow.querySelectorAll('.body [data-action]')) listen(node, 'click', () => void act(node.dataset.action));
     listen(host, 'pointerenter', event => {
-      if (event.pointerType !== 'mouse') return;
+      if (event.pointerType !== 'mouse' || flushScan()) return;
       pointerInside = true;
       settle = null;
       previewDismissed = false;
@@ -670,15 +633,15 @@ function boot(scope) {
     listen(document, 'pointercancel', event => finishDrag(event, true));
   }
 
-  // ——— Lifecycle ———
   function syncLifecycle() {
     if (suspended) return;
     const next = routeKey();
     if (!next) {
       if (mounted) {
+        if (drag) finishDrag(null, true);
         setPhase('edge', { animate: false, relayout: false });
         conceal('unsupported-page');
-        mounted = false;
+        mounted = false; pointerInside = false; previewDismissed = false;
         unsubscribe?.(); unsubscribe = null;
         host.remove();
         protection.disconnect();
@@ -707,34 +670,10 @@ function boot(scope) {
   }
 
   const api = {
-    resetPosition() {
-      if (drag) finishDrag(null, true);
-      stopPositionAnimation(false);
-      hideSnapHint();
-      anchor = null; snapped = { x: null, y: null }; preference = 'bottomRight'; lastPlacement = null;
-      persistPlacement();
-      if (mounted) place(true);
-      settle = null;
-      return true;
-    },
+    resetPosition() { moveToCorner('reset'); return true; },
     open() { syncLifecycle(); if (mounted) { place(true); if (!host.hidden) setPhase('panel', { focus: true }); } },
     collapse() { setPhase(phase === 'panel' ? 'preview' : 'edge', { focus: true }); },
-    refresh() { syncLifecycle(); queueRender(); queueLayout(); },
-    destroy() {
-      suspended = true; mounted = false;
-      unsubscribe?.();
-      clearHover(); stopMorph();
-      if (renderFrame !== null) scope.cancelAnimationFrame(renderFrame);
-      if (layoutFrame !== null) scope.cancelAnimationFrame(layoutFrame);
-      domObserver?.disconnect(); protection?.disconnect();
-      for (const remove of cleanups.splice(0)) remove();
-      for (const pending of opening.values()) { scope.clearTimeout(pending.timer); pending.reject(new Error('surface-closed')); }
-      opening.clear();
-      stopPositionAnimation(false);
-      snapHint?.remove();
-      host?.remove();
-      if (scope.BiliSmoothFloating === api) delete scope.BiliSmoothFloating;
-    }
+    refresh() { syncLifecycle(); queueRender(); queueLayout(); }
   };
   scope.BiliSmoothFloating = api;
 
@@ -749,17 +688,18 @@ function boot(scope) {
   listen(document, 'pointerdown', event => {
     if (mounted && !drag && phase !== 'edge' && !event.composedPath().includes(host)) { pointerInside = false; previewDismissed = true; setPhase('edge'); }
   }, true);
-  // The setting can change while the page is open (from the dashboard or another tab): unmount or mount at once.
-  cleanups.push(runtime.subscribe(() => {
+  runtime.subscribe(() => {
     const next = runtime.getConfig().showFloating !== false;
     if (next === allowed) return;
     allowed = next;
     syncLifecycle(); queueLayout();
-  }));
+  });
   listen(scope, 'resize', queueLayout);
   if (scope.visualViewport) { listen(scope.visualViewport, 'resize', queueLayout); listen(scope.visualViewport, 'scroll', queueLayout); }
-  // Scrolling moves page regions under a fixed control; that matters only before the first placement.
-  listen(scope, 'scroll', () => { if (!anchor) queueLayout(); }, { passive: true, capture: true });
+  listen(scope, 'scroll', () => {
+    if (settle && (scope.scrollX !== settle.x || scope.scrollY !== settle.y)) { flushScan(); settle = null; }
+    if (!anchor) queueLayout();
+  }, { passive: true, capture: true });
   listen(darkQuery, 'change', queueRender);
   listen(reduceQuery, 'change', syncMotion);
   listen(document, 'visibilitychange', () => { if (document.hidden) conceal('document-hidden'); else { syncLifecycle(); queueRender(); queueLayout(); } });
@@ -767,9 +707,7 @@ function boot(scope) {
   listen(scope, 'hashchange', () => { syncLifecycle(); queueLayout(); });
   for (const method of ['pushState', 'replaceState']) {
     const original = scope.history[method];
-    const wrapped = function (...args) { const result = original.apply(this, args); syncLifecycle(); queueLayout(); return result; };
-    scope.history[method] = wrapped;
-    cleanups.push(() => { if (scope.history[method] === wrapped) scope.history[method] = original; });
+    scope.history[method] = function (...args) { const result = original.apply(this, args); syncLifecycle(); queueLayout(); return result; };
   }
   listen(scope, 'message', event => {
     if (event.source !== scope || event.origin !== scope.location.origin) return;
@@ -799,7 +737,6 @@ function boot(scope) {
     syncLifecycle(); queueRender(); queueLayout();
   });
 
-  // Relayout when page regions or controls that placement avoids appear, move or change.
   function start() {
     if (domObserver) return;
     const watched = protectedSelector + ',' + interactiveSelector;
@@ -812,7 +749,6 @@ function boot(scope) {
           if (protection.observes(record.target) || record.target.matches?.(watched)) { queueLayout(); return; }
           continue;
         }
-        // New regions and controls matter only while a corner is chosen or the placement settles.
         if ((!anchor || settling()) && [...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1 && node !== host && node !== snapHint && (node.matches(watched) || node.querySelector(watched)))) { queueLayout(); return; }
       }
     });

@@ -15,8 +15,6 @@ function runLabel(args = process.argv.slice(2), env = process.env) {
 
 const timestampLabel = (now = new Date()) => now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
 
-// Every run gets its own folder under local/runs/<suite>/<label>/; an unlabeled
-// run is named by its start time. Existing evidence is never replaced.
 function createEvidenceOutput({ root, suite, args, env, announce = true, now } = {}) {
   if (!root || !suite) throw Error('createEvidenceOutput needs root and suite');
   const label = runLabel(args, env) || timestampLabel(now);
@@ -58,8 +56,6 @@ function playbackStalls(samples) {
       !media.paused && !media.seeking && !media.ended;
     if (active) activeSince ??= sample.at;
     else activeSince = null;
-    // A resume starts a new observation window. The last frame can belong to
-    // the time before a pause, seek or hidden tab and must not backdate a stall.
     const since = active ? Math.max(activeSince, sample.lastFrameAt) : null;
     const frozen = active && sample.at - since >= 1500;
     if (frozen && started === null) started = since;

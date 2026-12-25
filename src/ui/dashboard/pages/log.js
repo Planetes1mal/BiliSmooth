@@ -1,5 +1,3 @@
-// Log: this session's numbers, filters, Export diagnostics, Clear, and the list (newest first).
-// While the reader is scrolled into older rows, new rows wait behind an "N new records" button.
 import { h, text, show, figure } from '../dom.js';
 import { icon } from '../../shared/icons.js';
 import { rows as logRows, CATEGORY_KEYS } from '../events.js';
@@ -12,7 +10,6 @@ export function createLog(section, app) {
   const kept = h('span.aside.muted');
   head.append(kept);
   const stat = key => h('div', h('span', { 'data-t': key }), h('strong'));
-  // The log covers the page session, and so do its numbers.
   const stalls = stat('stalls'), recovered = stat('recovered'), switches = stat('switches');
   let filter = 'all';
   const filters = segmented([['all', 'filterAll'], ['playback', 'filterPlayback'], ['servers', 'filterServers'], ['problems', 'filterProblems']],
@@ -66,7 +63,7 @@ export function createLog(section, app) {
     const list = latest();
     if (language !== app.lang) { language = app.lang; for (const node of nodes.values()) node.remove(); nodes.clear(); fresh = true; }
     const same = list.length === shown.length && list.every((row, index) => row.id === shown[index].id);
-    if (fresh || !list.length) { commit(list, false); fresh = false; }
+    if (fresh || !list.length) { commit(list, false); fresh = !connected; }
     else if (!same) {
       const known = new Set(shown.map(row => row.id));
       if (viewport.scrollTop > 2) waiting = list.filter(row => !known.has(row.id)).length;
@@ -76,5 +73,5 @@ export function createLog(section, app) {
     show(follow.parentNode, waiting > 0);
     text(follow, t('newRecords', { n: waiting }));
   }
-  return { render, enter: reset, translate: reset };
+  return { render, enter: reset };
 }

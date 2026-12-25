@@ -6,8 +6,6 @@ const root = path.resolve(__dirname, '../..');
 const extension = path.join(root, 'dist/extension');
 const local = require('../lib/local.cjs');
 
-// Chromium's MP4 recorder writes fragmented MP4. Read its actual video sample
-// durations instead of trusting the requested MediaStream frame rate.
 function inspectMP4(buffer) {
   const durations = [];
   let timescale;
@@ -51,9 +49,6 @@ function inspectMP4(buffer) {
   };
 }
 
-// Give every captured frame exactly 1/60 s. This slightly shortens a capture
-// that dropped frames; it never duplicates, invents, or re-encodes a frame.
-// Only the single-video-track fragmented MP4 layout emitted above is accepted.
 function retimeMP4(buffer) {
   const output = Buffer.from(buffer);
   const headers = [];
@@ -120,14 +115,9 @@ function retimeMP4(buffer) {
   return output;
 }
 
-// The README demo: the built extension on a real Bilibili page that plays Blender's open movie Spring
-// (CC BY 4.0), in a fresh signed-out profile. The video tab and the dashboard tab are each recorded with tab
-// capture on one clock, then cut together with a drawn pointer, a camera, one caption per scene and the credit.
 const VIDEO = 'BV1Yb411g7VV';
-// GitHub refuses README video attachments over 10 MB on free plans; the recorder overshoots its requested bitrate.
 const MAX_BYTES = 10_000_000, BITRATE = 700000;
 const SCENE_START = 95;
-// Other people's videos and ads in the recommendation column, the sign-in prompt and danmaku stay out of frame.
 const PAGE_CSS = '.right-container, .bpx-player-toast-wrap, .bpx-player-render-dm-wrap, .bpx-player-dm-wrap, .bili-mini-mask,'
   + ' .login-tip, .vip-login-tip { visibility: hidden !important; } * { cursor: none !important; }';
 const COPY = {
@@ -143,8 +133,6 @@ const COPY = {
   }
 };
 
-// Tab capture: one stream and one recorder per clip. A tab in the background draws no frames, so a clip never spans
-// one: the video tab is recorded as one clip before the dashboard and another after it.
 async function openCapture(page) {
   await page.evaluate(async () => {
     const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -152,13 +140,11 @@ async function openCapture(page) {
     });
     window.demoCapture = { stream };
   });
-  // Let the tab capture pipeline settle before the clip starts, then check it sees the whole 1280 × 800 tab.
   await page.waitForTimeout(1500);
   const size = await page.evaluate(() => { const { width, height } = window.demoCapture.stream.getVideoTracks()[0].getSettings(); return { width, height }; });
   if (size.width !== 1280 || size.height !== 800) throw new Error(`Tab capture is ${size.width} × ${size.height}, not 1280 × 800.`);
   return startRecorder(page);
 }
-// Resolves to the recorder's start on the wall clock.
 async function startRecorder(page) {
   return page.evaluate(() => new Promise(resolve => {
     const capture = window.demoCapture;
@@ -170,21 +156,20 @@ async function startRecorder(page) {
     capture.recorder.start();
   }));
 }
-async function stopRecorder(page, { last = true } = {}) {
-  const encoded = await page.evaluate(async last => {
+async function stopRecorder(page) {
+  const encoded = await page.evaluate(async () => {
     const capture = window.demoCapture;
     capture.recorder.stop();
     await capture.done;
-    if (last) capture.stream.getTracks().forEach(track => track.stop());
+    capture.stream.getTracks().forEach(track => track.stop());
     const bytes = new Uint8Array(await new Blob(capture.parts, { type: 'video/mp4' }).arrayBuffer());
     let binary = '';
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return btoa(binary);
-  }, last);
+  });
   return Buffer.from(encoded, 'base64');
 }
 
-// Recording: returns both clips and the timeline, all times in seconds from the video tab's first frame.
 async function record({ context, url, language, out }) {
   const copy = COPY[language];
   const tracks = { page: { pointer: [], camera: [] }, dashboard: { pointer: [], camera: [] } };
@@ -225,10 +210,7 @@ async function record({ context, url, language, out }) {
     };
   };
 
-  // The video tab: settle on the chosen scene with a full buffer and no test running, so the clip opens on calm playback.
   const page = await context.newPage();
-  // Bilibili may redirect to a language path (/zh-Hans/) after the first load: style every document, then wait for the
-  // address to hold still.
   await page.addInitScript(css => {
     const add = () => { const style = document.createElement('style'); style.textContent = css; document.documentElement.append(style); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add, { once: true }); else add();
@@ -259,7 +241,6 @@ async function record({ context, url, language, out }) {
   await at(page, 6.9); await P.click();
   await page.waitForTimeout(500);
   const panel = await host.boundingBox();
-  // Push in on the panel with some of the playing video beside it.
   const side = panel.x + panel.width / 2 < 640 ? 1 : -1;
   const focus = { x: panel.x + panel.width / 2 + side * 170, y: panel.y + panel.height / 2 - 60 };
   camera('page', 7.0, 1, 640, 400);
@@ -281,7 +262,6 @@ async function record({ context, url, language, out }) {
   await P.move(host.locator('#server-menu [data-choice="auto"]'), 600); await page.waitForTimeout(400); await P.click();
   await page.waitForTimeout(900);
 
-  // The dashboard tab, opened from the panel and recorded on the same clock.
   const opened = context.waitForEvent('page', { timeout: 15000 });
   await P.move(host.locator('[data-action="dashboard"]'), 700); await P.click();
   const dashboard = await opened;
@@ -294,7 +274,6 @@ async function record({ context, url, language, out }) {
   const cutToDashboard = dashboardStart + .3;
   cuts.push({ source: 'page', track: 'page', from: 0, to: cutToDashboard });
   camera('page', cutToDashboard, 1.5, focus.x, focus.y);
-  // The pointer leaves the video tab at the cut, so the closing shot has none.
   const last = tracks.page.pointer.at(-1);
   tracks.page.pointer.push({ time: cutToDashboard, x: last.x, y: last.y, pressed: false }, { time: cutToDashboard + .01, x: -80, y: 420, pressed: false });
   await dashboard.waitForTimeout(Math.max(0, (cutToDashboard - now()) * 1000));
@@ -310,11 +289,7 @@ async function record({ context, url, language, out }) {
   await dashboard.waitForTimeout(3200);
   await page.evaluate(() => { BiliSmoothFloating.collapse(); BiliSmoothFloating.collapse(); });
 
-  // Back on the video: the collapsed control keeps its live numbers under the closing line.
-  // Back in front, the tab can come back smaller and the control still concealed: restore both first.
   await page.bringToFront();
-  // Headless Chromium captures a tab brought back to front at its window's own size (88 px of it is browser chrome);
-  // a 1282 × 888 window gives the 1280 × 800 the clip needs.
   const cdp = await context.newCDPSession(page);
   const { windowId } = await cdp.send('Browser.getWindowForTarget');
   await cdp.send('Browser.setWindowBounds', { windowId, bounds: { width: 1282, height: 888 } });
@@ -325,7 +300,6 @@ async function record({ context, url, language, out }) {
     throw new Error('The floating control did not come back on the video tab: ' + await page.evaluate(() => document.getElementById('bilismooth-floating')?.dataset.hiddenReason));
   });
   await page.waitForTimeout(700);
-  // A tab that went to the background keeps capturing at its old size: a fresh capture for the closing clip.
   const secondStart = (await openCapture(page) - origin) / 1000;
   const cutBack = secondStart + .2;
   await page.waitForTimeout(Math.max(0, (cutBack - now()) * 1000));
@@ -346,7 +320,6 @@ async function record({ context, url, language, out }) {
   return { clips, timeline, title, pageURL: page.url().replace(/\?.*$/, '') };
 }
 
-// Renders the timeline over the clips in real time; returns the retimed MP4 and its timing.
 async function compose({ clips, timeline, locale, out }) {
   const editorHTML = await fs.readFile(path.join(__dirname, '../fixtures/demo-video-editor.html'), 'utf8');
   const brand = await fs.readFile(path.join(root, 'src/extension/icons/128.png'));
@@ -363,7 +336,6 @@ async function compose({ clips, timeline, locale, out }) {
       return route.abort('blockedbyclient');
     });
     await page.goto(base + 'editor');
-    // Rendering runs in real time; a clip that stops playing would otherwise hang it.
     const limit = (timeline.duration + 60) * 1000;
     const composed = await Promise.race([
       new Promise((_, reject) => setTimeout(() => reject(new Error(`Rendering did not finish within ${limit / 1000} s.`)), limit).unref()),
@@ -413,7 +385,6 @@ before uploading an attachment or replacing the README demonstration.`);
     out = path.resolve(from);
     const timeline = JSON.parse(await fs.readFile(path.join(out, 'timeline.json'), 'utf8'));
     const clips = Object.fromEntries(await Promise.all(Object.keys(timeline.offsets).map(async name => [name, await fs.readFile(path.join(out, name + '.mp4'))])));
-    // Captions and credit follow this script, so wording changes need no new recording.
     timeline.captions.forEach((item, index) => { item.text = COPY[language].captions[index]; });
     timeline.credit = COPY[language].credit;
     recorded = { clips, timeline, title: null, pageURL: null };
@@ -444,7 +415,6 @@ before uploading an attachment or replacing the README demonstration.`);
   const sources = Object.fromEntries(Object.entries(recorded.clips).map(([name, clip]) => [name, inspectMP4(clip)]));
   console.log(JSON.stringify({ stage: 'recorded', sources, duration: recorded.timeline.duration, capture: out }));
 
-  // Real-time encoding now and then drops frames; one more pass is cheaper than a new recording.
   let result;
   for (let attempt = 1; attempt <= 2; attempt++) {
     result = await compose({ clips: recorded.clips, timeline: recorded.timeline, locale, out });
@@ -463,5 +433,4 @@ before uploading an attachment or replacing the README demonstration.`);
   console.log(JSON.stringify(metadata, null, 2));
 }
 
-module.exports = { inspectMP4, retimeMP4 };
-if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error => { console.error(error); process.exitCode = 1; });

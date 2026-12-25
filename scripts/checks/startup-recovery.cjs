@@ -1,5 +1,3 @@
-// Native startup recovery in disposable MV3 profiles. No signed-in browser is used.
-// Uses generated VP8/WebM media and loopback TLS to observe native startup failures.
 'use strict';
 const fs = require('node:fs/promises'), path = require('node:path'), https = require('node:https');
 const crypto = require('node:crypto'), { execFileSync } = require('node:child_process');
@@ -33,7 +31,6 @@ open(sys.argv[2],'wb').write(k.private_bytes(serialization.Encoding.PEM,serializ
   return { cert: await fs.readFile(pem), key: await fs.readFile(key) };
 }
 
-// With `whole`, the Range under test is audio: the whole video is appended first, so only audio can hold playback.
 function html(metadata, init, clusterOffset, synthetic = false, whole = null) {
   const videoPath = '/upgcxcode/startup/101-1-30016.m4s', mediaPath = whole ? '/upgcxcode/startup/101-1-30232.m4s' : videoPath;
   const videoTrack = `{id:80,bandwidth:900000,baseUrl:'https://${A}${videoPath}',backupUrl:[],width:640,height:360,frame_rate:'30'}`;
@@ -51,7 +48,6 @@ function request(attempt=0){
  const record={attempt,at:performance.now(),requestedTarget:BiliSmoothRuntime.getState().targetHost,outcome:'pending'};state.requests.push(record);
  const xhr=new XMLHttpRequest();xhr.open('GET','https://${A}${mediaPath}');xhr.responseType='arraybuffer';xhr.timeout=10000;
  xhr.setRequestHeader('Range','bytes=${clusterOffset}-${(whole ? metadata.audioBytes : metadata.videoBytes) - 1}');
- // Registered before send, just as a player owns its request timeout/retry.
  const handlers={
  timeout:()=>{record.outcome='timeout';record.finishedAt=performance.now();record.retryTarget=BiliSmoothRuntime.getState().targetHost;record.atTimeout={currentTime:video.currentTime,readyState:video.readyState};
   if(attempt<1)request(attempt+1);else state.errors.push('both requests timed out');},
@@ -88,8 +84,6 @@ async function run(adaptive, directory, server, metadata, video, clusterOffset, 
   await assertBuildMatches(root, extension);
   const manifest = JSON.parse(await fs.readFile(path.join(extension, 'manifest.json'), 'utf8'));
   if (manifest.version !== expectedVersion) throw Error(`Build ${expectedVersion} before this test; found ${manifest.version}`);
-  manifest.key = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
-  await fs.writeFile(path.join(extension, 'manifest.json'), JSON.stringify(manifest));
   run.sourceSha256 = hash(await fs.readFile(path.join(extension, 'playback.js')));
   const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', headless: true, ignoreHTTPSErrors: true,
     timezoneId: 'America/New_York', locale: 'en-US', viewport: { width: 1000, height: 750 },
@@ -118,7 +112,7 @@ async function run(adaptive, directory, server, metadata, video, clusterOffset, 
     }
     await page.waitForFunction(() => window.BiliSmoothRuntime?.getState().startupReady === true, undefined, { timeout: 10000 });
     await page.evaluate(({ A, B, adaptive }) => {
-      BiliSmoothRuntime.setConfig({ enabled: adaptive, selection: 'auto', mode: 'bad-only', pcdnHost: A, stallRecovery: true });
+      BiliSmoothRuntime.setConfig({ enabled: adaptive, selection: 'auto', pcdnHost: A, stallRecovery: true });
     }, { A, B, adaptive });
     await page.click('#start');
     if (adaptive) await page.waitForFunction(() => startupFixture.state.frames >= 10 || startupFixture.state.errors.length > 0, undefined, { timeout: 18000 });
@@ -141,8 +135,7 @@ async function run(adaptive, directory, server, metadata, video, clusterOffset, 
   let server, fatal;
   try {
     const mediaDir = path.join(local.tools, 'av-recovery-fixture');
-    try { await fs.access(path.join(mediaDir, 'metadata.json')); }
-    catch { execFileSync(process.execPath, [path.join(__dirname, 'media-fixture.cjs')], { timeout: 60000 }); }
+    execFileSync(process.execPath, [path.join(__dirname, 'media-fixture.cjs')], { timeout: 60000 });
     const metadata = JSON.parse(await fs.readFile(path.join(mediaDir, 'metadata.json'), 'utf8')), video = await fs.readFile(path.join(mediaDir, 'video.webm'));
     const audio = await fs.readFile(path.join(mediaDir, 'audio.webm'));
     if (hash(video) !== metadata.videoSha256 || hash(audio) !== metadata.audioSha256) throw Error('Native generated media checksum mismatch');

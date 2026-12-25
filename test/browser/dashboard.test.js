@@ -1,5 +1,3 @@
-// The built dashboard (dist/extension/control) against a stubbed chrome API: what it sends, what it
-// shows for unknown values, and how it reports failures. Run `npm run build` first.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -12,8 +10,8 @@ const dist = path.join(root, 'dist/extension');
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const origin = 'http://bilismooth-dashboard.test';
 const [cos, ali, hw] = ['upos-sz-mirrorcosov', 'upos-sz-mirroraliov', 'upos-sz-mirrorhwov'].map(name => name + '.bilivideo.com');
-const config = { enabled: true, selection: 'auto', mode: 'bad-only', pcdnHost: cos, mcdnStrategy: 'proxy-all', portHeuristic: true, stallRecovery: true,
-  rewriteAkamai: false, p2pGuard: false, lang: 'zh', accent: 'blue', theme: 'light', floatingEntryType: 'icon' };
+const config = { enabled: true, selection: 'auto', pcdnHost: cos, mcdnStrategy: 'proxy-all', portHeuristic: true, stallRecovery: true,
+  p2pGuard: false, lang: 'zh', accent: 'blue', theme: 'light', floatingEntryType: 'icon' };
 const playing = { present: true, playback: 'playing', frameHealth: { state: 'healthy', ageMs: 16 } };
 const state = { status: 'smooth', startupReady: true, hidden: false, availability: null, settingsSave: { status: 'saved' }, needReload: false, reloadReasons: [],
   media: playing, rate: 1, buffer: 30, bufferWallSeconds: 30, actualHost: cos, requestedHost: cos, lastMbps: 40, allowedHosts: [cos, ali, hw],
@@ -25,10 +23,9 @@ let browser;
 before(async () => { browser = await chromium.launch({ headless: true, args: ['--mute-audio'] }); });
 after(async () => { await browser?.close(); });
 
-// Runs in the page: answers like content.js/background.js and records every message.
 function install({ version, state, config, tabs }) {
   const clone = value => JSON.parse(JSON.stringify(value));
-  const fx = window.fx = { calls: [], reloads: [], config: { ...config }, failConfig: false, version, tabs };
+  const fx = window.fx = { calls: [], reloads: [], config: { ...config }, state, failConfig: false, version, tabs };
   const reply = () => {
     const now = Date.now(), fresh = state.lastMbps === null ? {} : { speedObservedAt: now, lastTransferAt: now };
     return { ok: true, result: { ...clone(state), ...fresh, version: fx.version, observedAt: now, sampledAt: now, config: clone(fx.config) } };
@@ -41,11 +38,12 @@ function install({ version, state, config, tabs }) {
         if (message.action === 'patch') { await fx.hold; Object.assign(fx.config, message.patch); }
         return { ok: true, result: clone(fx.config) };
       } },
-    tabs: { async query() { return clone(fx.tabs); }, async getCurrent() { return { id: 9 }; }, async update(id) { return { id, windowId: 1 }; },
+    tabs: { async query() { return clone(fx.tabs); }, async get(id) { return clone(fx.tabs.find(tab => tab.id === id)); }, async getCurrent() { return { id: 9 }; }, async update(id) { return { id, windowId: 1 }; },
       async reload(id) { fx.reloads.push(id); },
       async sendMessage(tabId, message) {
         fx.calls.push({ tabId, ...clone(message) });
         if (fx.silent) return undefined;
+        if (fx.tabs.find(tab => tab.id === tabId)?.unreachable) throw Error('Could not establish connection. Receiving end does not exist.');
         await fx.tabHold;
         if (['config', 'applyRoute', 'reload'].includes(message.action) && fx.failConfig) return { ok: false, error: 'settings-save-failed' };
         if (message.action === 'config') Object.assign(fx.config, message.patch);
@@ -57,8 +55,8 @@ function install({ version, state, config, tabs }) {
   };
 }
 
-async function open(t, { overrides = {}, settings = {}, tabs, hash = 'overview', colorScheme = 'light', expect = 'connected' } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme, reducedMotion: 'reduce' });
+async function open(t, { overrides = {}, settings = {}, tabs, hash = 'overview', colorScheme = 'light', reducedMotion = 'reduce', prepare, expect = 'connected' } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme, reducedMotion });
   const page = await context.newPage(), errors = [];
   page.setDefaultTimeout(5000);
   page.on('pageerror', error => errors.push(error.message));
@@ -70,6 +68,7 @@ async function open(t, { overrides = {}, settings = {}, tabs, hash = 'overview',
     const type = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml' }[path.extname(file)];
     return route.fulfill({ body: await fs.readFile(file), contentType: type });
   });
+  if (prepare) await context.addInitScript(prepare);
   await context.addInitScript(install, { version, state: { ...state, ...overrides }, config: { ...config, ...settings },
     tabs: tabs ?? [{ id: 41, windowId: 1, active: false, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/' }] });
   await page.goto(`${origin}/control/index.html${tabs?.length === 0 ? '' : '?tab=41'}#${hash}`);
@@ -90,31 +89,24 @@ test('server choices send the documented patch or command', async t => {
   const calls = await waitSent(page, 3, 'config', 'applyRoute');
   assert.deepEqual(calls.map(({ action, patch }) => ({ action, patch })), [
     { action: 'config', patch: { enabled: false } },
-    { action: 'config', patch: { enabled: true, selection: 'auto', mode: 'bad-only' } },
+    { action: 'config', patch: { enabled: true, selection: 'auto' } },
     { action: 'applyRoute', patch: { host: hw } }]);
-  // "When to replace" belongs to a fixed server only.
-  await page.getByRole('radio', { name: '始终' }).check();
-  assert.deepEqual((await waitSent(page, 4, 'config', 'applyRoute')).at(-1).patch, { mode: 'force' });
   await page.locator(`label.ropt[data-choice="auto"]`).click();
-  await page.locator('.line.when').waitFor({ state: 'hidden' });
-  // A server the user adds is validated, then joins the saved list without changing the choice.
   const bcache = 'cn-jxnc-cmcc-bcache-06.bilivideo.com', box = page.getByRole('textbox', { name: '自定义线路' });
   await box.fill('upos-sz-mirrorali.bilivideo.com:8082');
   await page.getByRole('button', { name: '添加' }).click();
   await page.locator('#custom-error').waitFor();
-  assert.equal((await sent(page, 'config', 'applyRoute')).length, 5);
+  assert.equal((await waitSent(page, 4, 'config', 'applyRoute')).length, 4);
   await box.fill('CN-JXNC-CMCC-BCACHE-06.bilivideo.com');
   await page.getByRole('button', { name: '添加' }).click();
-  const added = (await waitSent(page, 6, 'config', 'applyRoute')).at(-1);
+  const added = (await waitSent(page, 5, 'config', 'applyRoute')).at(-1);
   assert.deepEqual({ action: added.action, patch: added.patch }, { action: 'config', patch: { customHosts: [bcache] } });
-  // It is chosen like any server; removing the fixed server returns to Automatic.
   await page.locator(`label.ropt[data-choice="${bcache}"]`).click();
   assert.deepEqual((await waitSent(page, 2, 'applyRoute')).at(-1).patch, { host: bcache });
   await page.getByRole('button', { name: '删除cn-jxnc-cmcc-bcache-06' }).click();
-  assert.deepEqual((await waitSent(page, 8, 'config', 'applyRoute')).at(-1).patch, { customHosts: [], selection: 'auto', pcdnHost: cos });
+  assert.deepEqual((await waitSent(page, 7, 'config', 'applyRoute')).at(-1).patch, { customHosts: [], selection: 'auto', pcdnHost: cos });
   await page.locator(`label.ropt[data-choice="${bcache}"]`).waitFor({ state: 'detached' });
   assert.equal((await sent(page, 'applyRoute')).length, 2, 'removing does not choose the row');
-  // The Overview quick select uses the same commands.
   await page.locator('.nav a[data-page="overview"]').click();
   await page.locator('.quick select').selectOption(ali);
   assert.deepEqual((await waitSent(page, 3, 'applyRoute')).at(-1).patch, { host: ali });
@@ -125,9 +117,9 @@ test('unknown values read as — and untested servers stay untested', async t =>
   assert.deepEqual((await page.locator('.kpi strong').allTextContents()).map(value => value.trim()), ['—', '—', '—', '—']);
   assert.equal((await page.locator('#live-speed').textContent()).trim(), '—');
   await page.locator('.nav a[data-page="routes"]').click();
-  assert.deepEqual(await page.locator('.hostrows .speed').allTextContents(), ['未测速', '未测速', '未测速']);
-  assert.deepEqual(await page.locator('.hostrows .ttfb').allTextContents(), ['—', '—', '—']);
-  assert.deepEqual(await page.locator('.hostrows .fit').allTextContents(), ['—', '—', '—']);
+  assert.deepEqual(await page.locator('.hostrows .speed').allTextContents(), Array(9).fill('未测速'));
+  assert.deepEqual(await page.locator('.hostrows .ttfb').allTextContents(), Array(9).fill('—'));
+  assert.deepEqual(await page.locator('.hostrows .fit').allTextContents(), Array(9).fill('—'));
   await page.locator('.nav a[data-page="logs"]').click();
   assert.deepEqual((await page.locator('.stats strong').allTextContents()).map(value => value.trim()), ['—', '—', '—']);
 });
@@ -136,12 +128,23 @@ test('each measured server names the best quality of this video its speed likely
   const video = (id, bandwidth, requested = false) => ({ id, kind: 'video', bandwidth, height: 0, codecId: 12, requested });
   const session = { races: [], switches: [], representations: [video(120, 12e6), video(80, 2e6, true), video(64, 1e6)],
     hosts: [{ host: cos, goodputBps: 18e6 }, { host: ali, goodputBps: 3e6 - 1 }, { host: hw, goodputBps: 1e6 }] };
-  const labels = page => page.locator('.hostrows .fit').evaluateAll(nodes => nodes.map(node => [node.textContent, node.classList.contains('warn')]));
-  // 1.5× headroom over bit rate × rate; amber when the 1080P being played is not covered.
+  const labels = page => page.locator('.hostrows .fit').evaluateAll(nodes => nodes.slice(0, 3).map(node => [node.textContent, node.classList.contains('warn')]));
   const normal = await open(t, { hash: 'routes', overrides: { session } });
   assert.deepEqual(await labels(normal), [['预计够 4K', false], ['预计够 720P', true], ['可能卡顿', true]]);
   const fast = await open(t, { hash: 'routes', overrides: { session, rate: 2 }, settings: { lang: 'en' } });
   assert.deepEqual(await labels(fast), [['Up to 1080P', false], ['May stutter', true], ['May stutter', true]]);
+});
+
+test('a test that was stopped or that no server finished reads No result without a check mark', async t => {
+  const race = verdict => ({ at: Date.now() - 600000, currentHost: cos, contenders: [ali, hw], verdict, samples: [] });
+  const page = await open(t, { hash: 'routes', settings: { lang: 'en' }, overrides: { delivery: { ...state.delivery, status: 'no-result' },
+    session: { ...state.session, races: [race('cancelled'), race('no-completion')] } } });
+  assert.deepEqual(await page.locator('.records .out').allTextContents(), ['No result', 'No result']);
+  for (const id of ['routes', 'overview']) {
+    await page.locator(`.nav a[data-page="${id}"]`).click();
+    const result = page.locator('.result:visible');
+    assert.equal(await result.textContent(), 'No result', id); assert.equal(await result.locator('svg').count(), 0, id);
+  }
 });
 
 test('theme, accent and language apply at once and are saved', async t => {
@@ -198,7 +201,6 @@ test('a background save that ends after the tab answers again keeps the tab stat
   const page = await open(t, { hash: 'settings' });
   await page.evaluate(() => { fx.silent = true; return BiliSmoothLive.refresh(true); });
   await page.waitForFunction(() => BiliSmoothView.status() === 'no-response');
-  // A poll is already waiting on the tab when the setting changes; the tab answers before the background does.
   await page.evaluate(() => {
     fx.silent = false; fx.tabHold = new Promise(resolve => { fx.answer = resolve; }); fx.hold = new Promise(resolve => { fx.release = resolve; });
     BiliSmoothLive.refresh(true);
@@ -213,11 +215,22 @@ test('a background save that ends after the tab answers again keeps the tab stat
   assert.equal(await page.evaluate(() => typeof BiliSmoothView.getSnapshot()?.media), 'object', 'the snapshot is still the tab state');
 });
 
+test('opening the Log page shows the existing rows at once and fades in only a new record', async t => {
+  const now = Date.now(), row = seq => ({ seq, at: now - 60000 + seq * 1000, type: 'race', reason: 'started', host: cos });
+  const page = await open(t, { hash: 'logs', reducedMotion: 'no-preference', overrides: { events: Array.from({ length: 30 }, (_, seq) => row(seq)) },
+    prepare: () => { const animate = Element.prototype.animate; window.faded = new Set();
+      Element.prototype.animate = function (...args) { if (this.matches('.loglist [role=listitem], .loglist .ent')) faded.add(this); return animate.apply(this, args); }; } });
+  await page.waitForFunction(() => document.querySelectorAll('.loglist .ent').length === 30);
+  assert.equal(await page.evaluate(() => faded.size), 0, 'rows that were already there');
+  await page.evaluate(next => fx.state.events.push(next), row(31));
+  await page.waitForFunction(() => document.querySelectorAll('.loglist .ent').length === 31);
+  assert.equal(await page.evaluate(() => faded.size), 1, 'the new record');
+});
+
 test('custom hosts, blocked videos and the entry preview read as in the floating control', async t => {
   const custom = 'upos-sz-mirrorcustom.bilivideo.com';
   const page = await open(t, { hash: 'routes', settings: { selection: 'auto', pcdnHost: custom } });
   await page.locator(`label.ropt[data-choice="${custom}"]`).waitFor();
-  // The saved list is full at eight servers.
   const own = Array.from({ length: 8 }, (_, index) => `upos-sz-mirror${index}x.bilivideo.com`);
   const full = await open(t, { hash: 'routes', settings: { customHosts: own } });
   assert.equal(await full.locator('.hostrows .remove:not([hidden])').count(), 8);
@@ -228,7 +241,9 @@ test('custom hosts, blocked videos and the entry preview read as in the floating
   const blocked = await open(t, { hash: 'routes', overrides: { availability: { reason: 'region' } } });
   assert.equal(await blocked.locator('.radios').evaluate(node => node.inert), true);
   const off = await open(t, { hash: 'settings', settings: { enabled: false } });
-  assert.equal(await off.locator('.etile .dot').first().getAttribute('class'), 'dot idle');
+  assert.equal(await off.locator('.etile .entry').first().getAttribute('data-tone'), 'idle');
+  const waiting = await open(t, { hash: 'settings', overrides: { media: { present: false, playback: 'idle' } } });
+  assert.deepEqual(await waiting.locator('.etile .entry').allTextContents(), ['', '—秒', '—MB/s', '—MB/s—秒']);
 });
 
 test('a reload whose save fails says the video was not reloaded', async t => {
@@ -251,6 +266,45 @@ test('an outdated tab asks for a reload; without a tab settings go to the backgr
   await empty.getByRole('radio', { name: '深色' }).check();
   const [patch] = await waitSent(empty, 1, 'patch');
   assert.deepEqual(patch, { action: 'patch', patch: { theme: 'dark' }, channel: 'bilismooth-settings' });
+});
+
+test('only a loaded tab that never answered is asked to reload after an install or update', async t => {
+  const tab = { id: 41, windowId: 1, active: false, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/', unreachable: true };
+  const page = await open(t, { tabs: [{ ...tab, status: 'loading' }], expect: 'no-response' }), notice = page.locator('#notice');
+  await notice.getByText('视频页没有响应').waitFor();
+  await page.evaluate(() => { fx.tabs[0].status = 'complete'; return BiliSmoothLive.refresh(true); });
+  await notice.getByText('安装或更新扩展后，刷新视频页才能连接。').waitFor();
+  await notice.getByRole('button', { name: '刷新视频页' }).click();
+  assert.deepEqual(await page.evaluate(() => fx.reloads), [41]);
+  await page.evaluate(() => BiliSmoothLive.refresh(true));
+  assert.equal(await page.evaluate(() => BiliSmoothView.status()), 'connecting', 'a requested reload is under way');
+  await page.evaluate(() => { fx.tabs[0].unreachable = false; return BiliSmoothLive.refresh(true); });
+  assert.equal(await page.evaluate(() => BiliSmoothView.status()), 'connected');
+  await page.evaluate(() => { fx.tabs[0].unreachable = true; return BiliSmoothLive.refresh(true); });
+  assert.equal(await page.evaluate(() => BiliSmoothView.status()), 'no-response', 'this build already answered in that tab');
+  const english = await open(t, { tabs: [{ ...tab, status: 'complete' }], settings: { lang: 'en' }, expect: 'stale' });
+  await english.locator('#notice').getByText('After BiliSmooth is installed or updated, reload the tab to connect.').waitFor();
+});
+
+test('the sidebar speed chart hides without samples', async t => {
+  const speedSamples = Array.from({ length: 10 }, (_, index) => ({ at: Date.now() - (10 - index) * 1000, mbps: 40 }));
+  const page = await open(t, { overrides: { speedSamples } }), chart = page.locator('#live-chart');
+  await chart.waitFor();
+  await page.evaluate(() => { fx.tabs = []; return BiliSmoothLive.refresh(true); });
+  await page.waitForFunction(() => BiliSmoothView.status() === 'no-tab');
+  await chart.waitFor({ state: 'hidden' });
+});
+
+test('a disabled speed test says why, also beside an earlier result', async t => {
+  const page = await open(t, { hash: 'routes', overrides: { hidden: true, delivery: { status: 'native', canTest: false, nextTestAt: 0 } } });
+  await page.getByText('切回视频页后可以测速').waitFor();
+  const used = await open(t, { hash: 'routes', overrides: { delivery: { status: 'switched', activeHost: hw, switchLimitReached: true, canTest: false, nextTestAt: 0 } } });
+  for (const name of ['routes', 'overview']) {
+    await used.locator(`.nav a[data-page="${name}"]`).click();
+    const button = used.locator(`.page[data-page="${name}"]`).getByRole('button', { name: '测速', exact: true });
+    assert.equal(await button.isDisabled(), true);
+    assert.equal(await button.getAttribute('title'), '整个视频换线已满 4 次，不能再测速');
+  }
 });
 
 test('diagnostics download as a file; clearing the log waits for confirmation', async t => {

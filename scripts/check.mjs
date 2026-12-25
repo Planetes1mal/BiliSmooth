@@ -1,10 +1,5 @@
-// One entry point for every browser, CDN and benchmark check: node scripts/check.mjs <suite> [args].
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-import { isMain } from './lib/entry.mjs';
+import { dispatch } from './lib/entry.mjs';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
 const suites = {
   playback: { file: 'playback.cjs', summary: 'Real site: one video, startup and refresh; --compare adds a disabled arm; --auth uses the dev browser login' },
   compare: { file: 'playback.cjs', args: ['--compare'], summary: 'Alias for playback --compare' },
@@ -29,13 +24,4 @@ function usage() {
     'Reports land in local/runs/<suite>/<label>/; an unlabeled run is named by its start time.'].join('\n');
 }
 
-export function run(argv) {
-  const [name, ...rest] = argv;
-  if (!name || name === '--help') { console.log(usage()); return Promise.resolve(name ? 0 : 1); }
-  const suite = suites[name];
-  if (!suite) { console.error(`Unknown check "${name}".\n\n${usage()}`); return Promise.resolve(1); }
-  const child = spawn(process.execPath, [path.join(here, 'checks', suite.file), ...(suite.args || []), ...rest], { stdio: 'inherit' });
-  return new Promise(resolve => child.on('close', code => resolve(code ?? 1)));
-}
-
-if (isMain(import.meta.url)) run(process.argv.slice(2)).then(code => { process.exitCode = code; });
+dispatch({ table: suites, folder: new URL('checks/', import.meta.url), kind: 'check', usage });
