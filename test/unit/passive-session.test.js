@@ -9,7 +9,7 @@ const raw = `https://${A}/upgcxcode/1/video.m4s?sign=TOP_SECRET`, audio = `https
 const payload = { data: { dash: { video: [{ id: 120, baseUrl: raw, backupUrl: [], width: 3840, height: 2160, frame_rate: '60' }], audio: [{ id: 1, baseUrl: audio }] } } };
 function harness(options = {}) {
   let clock = 100000, serial = 0, emit, installedConfig, config, kernelOptions, calls = [], reloads = 0;
-  const kernelState = { delivery: { status: 'native', nativeHost: A, activeHost: null, nextTestAt: 0, canTest: false, comparedHosts: [] } };
+  const kernelState = { delivery: { status: 'native', nativeHost: A, activeHost: null, nextTestAt: 0, switchLimitReached: false, canTest: false, comparedHosts: [] } };
   const timers = new Map(), messages = [], store = new Map(Object.entries(options.storage || {}));
   const video = emitter({ paused: false, ended: false, seeking: false, currentTime: 1, readyState: 4, videoWidth: 3840, videoHeight: 2160,
     playbackRate: 2, buffered: { length: 1, start: () => 0, end: () => 30 }, getVideoPlaybackQuality: () => ({ totalVideoFrames: 0, droppedVideoFrames: 0 }), ...options.video });

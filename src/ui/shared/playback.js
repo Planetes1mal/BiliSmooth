@@ -61,6 +61,8 @@ export function testBlocker(view, t, now = Date.now()) {
   if (view?.availability) return t(statusKeys(view, 'blocked').detail);
   if (serverChoice(view?.config) !== 'auto') return t('testAutoOnly');
   if (delivery?.status === 'testing') return t('testing');
+  if (delivery?.switchLimitReached) return t('testSwitchLimit');
+  if (view?.hidden) return t('testHidden');
   const wait = Math.ceil(((delivery?.nextTestAt || 0) - now) / 1000);
   if (wait > 0) return t('cooldown', { n: wait });
   return delivery?.canTest ? null : t('testUnavailable');

@@ -71,7 +71,8 @@ export function createOverview(stack, app) {
       result.innerHTML = outcome && outcome.key !== 'testing' ? icon('check') : '';
       result.append(resultKey);
     }
-    testButton.disabled = app.busy('retry') || !!testBlocker(view, t);
+    const reason = testBlocker(view, t);
+    testButton.disabled = app.busy('retry') || !!reason; testButton.title = reason || '';
 
     const latest = logRows(view.events, { t, lang, limit: 3, notable: true }), key = JSON.stringify([latest, lang]);
     if (key !== eventsKey) { eventsKey = key; events.replaceChildren(...latest.map(row => eventRow(row, t(CATEGORY_KEYS[row.category]), 'ev'))); }

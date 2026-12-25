@@ -30,7 +30,7 @@ async function fixture({ path: page = '/video/BV1u2bg6XECo', state = {}, ...opti
     const listeners = new Set(), config = BiliSmoothSettings.normalize(extra.config || {});
     const state = { config, media: { present: true, playback: 'playing', frameHealth: { state: 'healthy', ageMs: 25 } }, observedAt: Date.now(), mediaGeneration: 1,
       bufferWallSeconds: 38.4, lastMbps: 38.56, speedObservedAt: Date.now(), actualHost: 'upos-sz-mirrorcosov.bilivideo.com', allowedHosts: BiliSmoothSettings.fixedHosts,
-      delivery: { status: 'native', nativeHost: null, activeHost: null, nextTestAt: 0, canTest: true, comparedHosts: 0 }, settingsSave: { status: 'saved' }, ...extra, config };
+      delivery: { status: 'native', nativeHost: null, activeHost: null, nextTestAt: 0, switchLimitReached: false, canTest: true, comparedHosts: 0 }, settingsSave: { status: 'saved' }, ...extra, config };
     const notify = () => listeners.forEach(fn => fn());
     window.fixture = { state, calls: [], fail: false, notify };
     window.BiliSmoothSettings = { ...BiliSmoothSettings };

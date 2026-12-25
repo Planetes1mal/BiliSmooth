@@ -281,6 +281,18 @@ test('the sidebar speed chart hides without samples', async t => {
   await chart.waitFor({ state: 'hidden' });
 });
 
+test('a disabled speed test says why, also beside an earlier result', async t => {
+  const page = await open(t, { hash: 'routes', overrides: { hidden: true, delivery: { status: 'native', canTest: false, nextTestAt: 0 } } });
+  await page.getByText('切回视频页后可以测速').waitFor();
+  const used = await open(t, { hash: 'routes', overrides: { delivery: { status: 'switched', activeHost: hw, switchLimitReached: true, canTest: false, nextTestAt: 0 } } });
+  for (const name of ['routes', 'overview']) {
+    await used.locator(`.nav a[data-page="${name}"]`).click();
+    const button = used.locator(`.page[data-page="${name}"]`).getByRole('button', { name: '测速', exact: true });
+    assert.equal(await button.isDisabled(), true);
+    assert.equal(await button.getAttribute('title'), '整个视频换线已满 4 次，不能再测速');
+  }
+});
+
 test('diagnostics download as a file; clearing the log waits for confirmation', async t => {
   const page = await open(t, { hash: 'logs' });
   const download = page.waitForEvent('download');

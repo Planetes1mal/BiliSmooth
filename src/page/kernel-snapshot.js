@@ -9,7 +9,7 @@ export function createSnapshots({ document, wallNow, nativeFetch, config, active
     const request = session && ledger.raceableRequest(session);
     const status = race.racing() ? 'testing' : last?.verdict === 'switched' ? 'switched' : last?.verdict === 'current-fastest' ? 'current-fastest' : last ? 'compared' : 'native';
     return { status, nativeHost: session?.nativeHost || null, activeHost: session?.activeEpoch === epoch ? session.activeHost : null,
-      nextTestAt: row?.nextTestAt || 0,
+      nextTestAt: row?.nextTestAt || 0, switchLimitReached: !!row && row.switchCount >= C.MAX_SWITCHES_PER_VIDEO,
       canTest: !!(active() && config().selection === 'auto' && !document?.hidden && !race.racing() && request && !request.hiddenOverlap
         && /^bytes=\d+-\d+$/.test(request.range) && row.switchCount < C.MAX_SWITCHES_PER_VIDEO && wallNow() >= row.nextTestAt && typeof nativeFetch === 'function'),
       comparedHosts: row ? [...new Set(row.races.flatMap(item => [item.currentHost, ...item.contenders]))].length : 0 };

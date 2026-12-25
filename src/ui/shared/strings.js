@@ -35,7 +35,8 @@ export const strings = Object.freeze({
 
   // Speed tests
   test: ['测速', 'Test speed'], testing: ['正在测速…', 'Testing…'], cooldown: ['{n} 秒后可再测', 'Test again in {n} s'],
-  testUnavailable: ['暂时没有可测的片段', 'Nothing to test right now'], testAutoOnly: ['选择“自动选择”后可以测速', 'Choose Automatic to test speed'],
+  testUnavailable: ['暂时没有可测的片段', 'No segment to test right now'], testHidden: ['切回视频页后可以测速', 'Bring the video tab to the front to test'],
+  testSwitchLimit: ['整个视频换线已满 4 次，不能再测速', 'All 4 whole-video switches used; no more tests'], testAutoOnly: ['选择“自动选择”后可以测速', 'Choose Automatic to test speed'],
   resultFastest: ['测速完成，{host}最快', 'Test finished. {host} is fastest'], resultSwitched: ['测速完成，已换到{host}', 'Test finished. Switched to {host}'],
   resultKept: ['测速完成，保留{host}', 'Test finished. Kept {host}'], clearData: ['清除测速数据', 'Clear speed data'], cleared: ['已清除测速数据', 'Speed data cleared'],
   history: ['测速和换线', 'Tests and switches'], historyTest: ['测速', 'Test'], historySwitch: ['换线', 'Switch'], historyEmpty: ['这个视频还没有测速或换线', 'No tests or switches for this video yet'],
