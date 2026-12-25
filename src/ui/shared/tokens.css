@@ -46,5 +46,4 @@
 
 /* Motion: the reduced-motion preference and the in-app switch both stop travel. */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
-:root[data-motion=off] *, :root[data-motion=off] *::before, :root[data-motion=off] *::after,
-:host([data-motion=off]) *, :host([data-motion=off]) *::before, :host([data-motion=off]) *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+:root[data-motion=off] *, :root[data-motion=off] *::before, :root[data-motion=off] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

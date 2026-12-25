@@ -97,7 +97,6 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent
 .opt[aria-checked=true], .opt[aria-current=true] { background: var(--accent-soft); font-weight: 600; }
 .opt .grow { flex: 1; min-width: 0; }
 .opt small { display: block; font-size: 13px; color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opt .meta { font-size: 13px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .radio { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--track); background: var(--surface); flex: none; }
 .opt[aria-checked=true] .radio { border-color: var(--accent-strong); background: var(--accent-strong); box-shadow: inset 0 0 0 3px var(--surface); }
 .group { padding: 8px 10px 4px; font-size: 13px; color: var(--muted); }
