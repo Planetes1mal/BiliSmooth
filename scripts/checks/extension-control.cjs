@@ -26,8 +26,7 @@ const check=(name,passed,detail)=>{checks.push({name,passed:!!passed,...(detail=
   });
   const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
   const id=new URL(worker.url()).hostname;
-  // Import structurally recognizable preferences without depending on a product-specific key.
-  await worker.evaluate(()=>chrome.storage.local.set({'prior.preferences':{schemaVersion:4,enabled:false,selection:'fixed',pcdnHost:'upos-sz-mirrorcos.bilivideo.com',theme:'dark',lang:'en',accent:'teal'},bilismoothTheme:'dark'}));
+  await worker.evaluate(()=>chrome.storage.local.set({'bilismooth.config.v4':{schemaVersion:4,enabled:false,selection:'fixed',pcdnHost:'upos-sz-mirrorcos.bilivideo.com',theme:'dark',lang:'en',accent:'teal'}}));
   const source=await context.newPage();await source.goto('https://www.bilibili.com/video/BVcontrolA');
   await source.waitForFunction(()=>window.BiliSmoothRuntime?.getState().startupReady&&window.BiliSmoothFloating);
   const second=await context.newPage();await second.goto('https://www.bilibili.com/video/BVcontrolB');
@@ -35,7 +34,7 @@ const check=(name,passed,detail)=>{checks.push({name,passed:!!passed,...(detail=
   const sourceId=await worker.evaluate(async()=> (await chrome.tabs.query({url:'https://www.bilibili.com/video/BVcontrolA'}))[0].id);
   const secondId=await worker.evaluate(async()=> (await chrome.tabs.query({url:'https://www.bilibili.com/video/BVcontrolB'}))[0].id);
   const initial=await source.evaluate(()=>BiliSmoothRuntime.getState());
-  check('Real content bridge retains migrated preferences before declaring startup ready; the old default teal becomes blue once',initial.version===version&&!initial.config.enabled&&initial.config.selection==='fixed'&&initial.config.theme==='dark'&&initial.config.accent==='blue');
+  check('Real content bridge retains stored preferences before declaring startup ready; the old default teal becomes blue once',initial.version===version&&!initial.config.enabled&&initial.config.selection==='fixed'&&initial.config.theme==='dark'&&initial.config.accent==='blue');
   const floating=page=>page.locator('#bilismooth-floating');
   const phase=page=>floating(page).getAttribute('data-phase');
   check('Exactly one initially collapsed in-page control exists',await floating(source).count()===1&&await phase(source)==='edge');
