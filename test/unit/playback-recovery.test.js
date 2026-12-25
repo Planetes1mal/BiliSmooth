@@ -242,3 +242,34 @@ test('repeated stalls start a race through the back-off, a win moves the whole v
   session = h.kernel.getState().session; assert.equal(session.lastRace.trigger, 'stalls');
   h.close();
 });
+
+const historyRows = h => { const entry = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.')); return entry ? JSON.parse(entry[1]).rows : []; };
+
+test('an exception in the player timeout callback is reported like the browser does and the race still ends', async () => {
+  const h = harness({ initial: preparing }), reported = [], failure = Error('player bug'); let ended = 0;
+  h.scope.reportError = error => reported.push(error);
+  h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+  const xhr = h.request(media(), 'bytes=0-1048575', () => { throw failure; }); xhr.onloadend = () => { ended++; };
+  h.advance(1000, { move: false }); await h.flush(); h.advance(200, { move: false }); await h.deliver(h.pending[0]); await h.deliver(h.pending[1]);
+  const { session } = h.kernel.getState();
+  assert.deepEqual(reported, [failure]); assert.equal(ended, 1); assert.equal(session.racing, false); assert.equal(session.lastRace.verdict, 'switched');
+  assert.equal(historyRows(h).filter(row => row.measuredAt > 0).length, 2, 'both samples are kept'); h.close();
+});
+
+test('an internal error while a winner is applied does not leave the race locked', async () => {
+  const h = harness({ initial: preparing }); h.scope.ProgressEvent = class { constructor() { throw Error('no event'); } };
+  h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking'); h.request(media(), 'bytes=0-1048575', () => {});
+  h.advance(1000, { move: false }); await h.flush(); h.advance(200, { move: false }); await h.deliver(h.pending[0]); await h.deliver(h.pending[1]);
+  assert.equal(h.kernel.getState().session.racing, false); h.close();
+});
+
+test('a player retry on an unlisted media host confirms the synthetic timeout without throwing from send', async () => {
+  const h = harness({ initial: preparing }); let error = null, retry;
+  h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+  h.request(media(), 'bytes=0-1048575', () => { try { retry = h.request(media('upos-new.example-cdn.com')); } catch (caught) { error = caught; } });
+  h.advance(1000, { move: false }); await h.flush(); h.advance(200, { move: false }); await h.deliver(h.pending[0]);
+  assert.equal(error, null); assert.equal(retry.sent, true);
+  h.advance(4000, { move: false }); await h.flush();
+  const { events, enabled } = h.kernel.getState().session.syntheticTimeouts;
+  assert.deepEqual(events.map(row => row.phase), ['triggered', 'retried']); assert.equal(events[1].retryId, null); assert.equal(enabled, true); h.close();
+});

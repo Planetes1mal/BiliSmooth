@@ -82,7 +82,7 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
       measuredRace = null; history.recordRace(audio ? result.samples.filter(sample => !sample.ok) : result.samples); saveHistory(); record.samples = result.samples; record.runnerUp = result.runnerUp?.host || null; row.runnerUp = record.runnerUp;
       if (!record.winner) { record.verdict = 'no-completion'; decided(); }
       log('race', { reason: 'finished', id: request.id, host: record.winner || currentHost, bytes: result.totalBytes });
-    });
+    }).catch(() => { if (measuredRace === round) stop(); });
     return true;
   }
   return { testRoutes, stop, stopIfOtherVideo, onFragmentComplete, racing: () => !!measuredRace, racingVideo: () => measuredRace?.cid ?? null };
