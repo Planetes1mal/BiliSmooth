@@ -1,5 +1,33 @@
 # 更新记录 / Changelog
 
+## 3.1.0 — 2026-12-25
+
+### 中文
+
+- 固定一条线路后，视频和音频会真正从这条线路下载；以前多数视频仍使用 B 站给的线路。如果更新后觉得变慢，可以改回“自动选择”。
+- 固定的线路连不上时，自动改用 B 站给的线路，并写进记录。重新选择这条线路会再试一次。
+- 去掉“什么时候替换”和“包含 Akamai 线路”两个设置，它们不再需要。
+- 选择“自动选择”时，一分钟内卡顿两次，或下载多次跟不上播放，也会对比线路；刚换到的线路又卡住时，会再对比其他线路。
+- 降低播放视频和打开仪表盘时的处理器占用。
+- 同时打开多个 B 站标签页时，测速记录不再互相覆盖。
+- 视频快结束时测速，不再把正常的线路记为失败；暂停、跳转或切到后台打断测速后，不再一直显示“正在测速…”。
+- 在菜单里为浮窗选定一个角后，改变窗口大小或刷新页面，浮窗仍在那个角。3.0.0 中选过位置的，需要重新选一次。
+- 安装或更新扩展后，仪表盘会提示刷新之前打开的视频页；不能测速时会说明真正的原因。
+- 更正记录页中几处与实际不符的条目，不到 1 MB 的片段改用 KB 显示。
+
+### English
+
+- A fixed server now really serves the video and audio; before, most videos still came from Bilibili's servers. If playback is slower after the update, choose “Automatic” again.
+- When the fixed server cannot be reached, BiliSmooth uses Bilibili's servers and says so in the log. Choose the server again to retry it.
+- Removed the “When to replace” and “Include Akamai servers” settings, which are no longer needed.
+- With “Automatic” selected, two stalls within a minute, or downloads that keep falling behind playback, now also start a server comparison. If the new server stalls soon after a switch, other servers are compared again.
+- Lower CPU use while a video plays and while the dashboard is open.
+- Several open Bilibili tabs no longer overwrite each other's speed-test results.
+- A speed test near the end of a video no longer marks a working server as failed, and a test interrupted by a pause, a seek or a hidden tab no longer stays on “Testing…”.
+- After you pick a corner for the floating control in its menu, it stays in that corner when the window is resized or the page reloads. If you picked one in 3.0.0, pick it again once.
+- After BiliSmooth is installed or updated, the dashboard offers to reload video tabs that were already open. When a speed test is unavailable, the real reason is shown.
+- Corrected several misleading log entries; segments under 1 MB are shown in KB.
+
 ## 3.0.0 — 2026-11-08
 
 ### 中文
