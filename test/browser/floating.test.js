@@ -155,6 +155,21 @@ test('a page that adds a button on every frame is scanned a few times, not once 
   await context.close();
 });
 
+test('a class that changes inside the player, as it does while the mouse moves, does not place the control again; one on the player does', async () => {
+  const { page, host } = await fixture();
+  await host.waitFor({ state: 'visible' });
+  const placements = change => page.evaluate(async change => {
+    const frame = () => new Promise(requestAnimationFrame), host = document.querySelector('#bilismooth-floating');
+    const target = document.querySelector(change), before = Number(host.dataset.layoutRevision);
+    for (let i = 0; i < 10; i++) { target.classList.toggle('state-hover'); await frame(); await frame(); }
+    return Number(host.dataset.layoutRevision) - before;
+  }, change);
+  await page.evaluate(() => { const area = document.createElement('div'), video = document.querySelector('video'); area.className = 'bpx-player-video-area'; video.replaceWith(area); area.append(video); });
+  await page.setViewportSize({ width: 1600, height: 940 }); await page.waitForTimeout(300);
+  assert.equal(await placements('.bpx-player-video-area'), 0);
+  assert.ok(await placements('.bpx-player') > 0);
+});
+
 test('a scroll ends the settling, even when the page returns to the same position', async () => {
   const { page, context, host } = await fixture();
   await host.waitFor({ state: 'visible' });
