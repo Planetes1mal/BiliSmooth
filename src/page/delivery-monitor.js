@@ -50,7 +50,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
       if (request.bytes >= rangeBytes) continue;
       const rate = request.bytes * 8000 / (at - request.startedAt) || 0;
       const measured = ledger.measurementFor(session.cid, request.host), kind = request.representationKind;
-      const requiredBps = kind === 'audio' ? delivery.get(request.originalUrl)?.bandwidth || 0 : session.requiredBps;
+      const requiredBps = delivery.get(request.originalUrl)?.bandwidth || 0;
       const trigger = decide({ kind, requestAgeMs: at - request.startedAt,
         firstByteMs: request.firstByteAt === null ? null : request.firstByteAt - request.startedAt,
         rangeBytes, transferMs: request.firstByteAt === null ? 0 : at - request.firstByteAt, loadedBytes: request.bytes,

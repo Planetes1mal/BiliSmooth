@@ -442,3 +442,20 @@ test('a card that asks first after a change gives way to the video that lasts as
   h.video.duration = 239.6; h.advance(1250, { move: false }); await h.flush();
   assert.deepEqual(racedCids(h), [next, next]); assert.equal(h.api.getState().session.cid, next); h.close();
 });
+
+test('after the quality changes every Range is judged by the bitrate of its own file, in any order of qualities and codecs', async () => {
+  const file = (id, codec) => `https://${A}/upgcxcode/1/42231991605-1-${id + codec}.m4s`, rates = { 30120: 15000000, 30032: 800000 };
+  const manifest = { data: { dash: { video: Object.entries(rates).flatMap(([id, bandwidth]) => [[7, 0], [12, 1000], [13, 2000]].map(([codecid, codec]) =>
+    ({ id: Number(id) - 30000, codecid, bandwidth, baseUrl: file(Number(id), codec), backupUrl: [file(Number(id), codec).replace(A, B)] }))) } } };
+  const high = 30120, low = 30032;
+  for (const [name, order, races] of [['lowered', [high, high, high, high, low, low], false], ['codecs mixed', [high, high, high, low, 31032, 32032, low], false],
+    ['a late high-quality Range between low ones', [low, low, low, high, low, low], false], ['raised', [low, low, low, low, low, high], true]]) {
+    const h = harness(); h.scope.__playinfo__ = manifest; h.video.emit('playing'); h.buffer(60); h.advance(3000, { frames: true });
+    order.forEach((id, index) => {
+      if (index === order.length - 1) h.buffer(20);
+      const xhr = h.request(file(id, 0), `bytes=${index}000000-${index}999999`);
+      if (index < order.length - 1) { h.advance(800, { frames: true }); xhr.progress(1000000); xhr.complete(1000000); }
+    });
+    await h.flush(); assert.equal(h.pending.length > 0, races, name); assert.equal(h.kernel.getState().session.requiredBps, rates[order.at(-1)] ?? 800000, name); h.close();
+  }
+});

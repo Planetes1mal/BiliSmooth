@@ -32,7 +32,7 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const sustained = measured?.goodputBps ? Math.min(measured.goodputBps, measured.recentBps) : 0;
     const key = ledger.fragmentKey(request.originalUrl, request.range);
     row.failures = row.failures.filter(failure => at - failure.at <= C.ERROR_WINDOW_MS);
-    const player = watchedVideo(), requiredBps = session.requiredBps * (player?.playbackRate || 1);
+    const player = watchedVideo(), requiredBps = (delivery.get(request.originalUrl)?.bandwidth || 0) * (player?.playbackRate || 1);
     const audio = request.representationKind === 'audio';
     const keepHost = audio || trigger === 'stuck' && !stalled && requiredBps > 0 && sustained >= requiredBps * C.SHORTFALL_RATE_FACTOR
       && !row.failures.some(failure => failure.host === currentHost && failure.stuckKey !== key);

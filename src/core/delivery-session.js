@@ -45,7 +45,7 @@ export function create({ pool = settings.candidatePool } = {}) {
     latestCid = representation.cid;
     if (representation.kind === 'video') {
       const row = session(representation.cid); row.requestedVideo = representation.key; row.nativeHost = representation.nativeHost;
-      row.requiredBps = Math.max(row.requiredBps, representation.bandwidth);
+      row.requiredBps = representation.bandwidth;
     }
     return representation;
   }
