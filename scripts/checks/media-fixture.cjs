@@ -3,15 +3,18 @@ const fs = require('node:fs/promises'), path = require('node:path'), crypto = re
 const { chromium } = require('playwright');
 const fixtureDirectory = path.join(require('../lib/local.cjs').tools, 'av-recovery-fixture');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-async function generateMedia(browser) {
-  await fs.mkdir(fixtureDirectory, { recursive: true });
-  const metadataPath = path.join(fixtureDirectory, 'metadata.json');
+const metadataPath = path.join(fixtureDirectory, 'metadata.json');
+async function cachedMedia() {
   try {
     const metadata = JSON.parse(await fs.readFile(metadataPath, 'utf8'));
     const video = await fs.readFile(path.join(fixtureDirectory, 'video.webm'));
     const audio = await fs.readFile(path.join(fixtureDirectory, 'audio.webm'));
-    if (metadata.videoSha256 === hash(video) && metadata.audioSha256 === hash(audio)) return { metadata, video, audio };
+    if (metadata.videoSha256 === hash(video) && metadata.audioSha256 === hash(audio)) return metadata;
   } catch {}
+  return null;
+}
+async function generateMedia(browser) {
+  await fs.mkdir(fixtureDirectory, { recursive: true });
   const context = await browser.newContext({ serviceWorkers: 'block' });
   await context.route('**/*', route => {
     if (route.request().url() === 'https://fixture.invalid/generate') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Local media generation</title>' });
@@ -62,4 +65,9 @@ async function generateMedia(browser) {
   return { metadata, video, audio };
 }
 
-(async () => { const browser = await chromium.launch({ channel: 'chromium', headless: true, args: ['--mute-audio'] }); try { const result = await generateMedia(browser); console.log(JSON.stringify(result.metadata)); } finally { await browser.close(); } })().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => {
+  const cached = await cachedMedia();
+  if (cached) { console.log(JSON.stringify(cached)); return; }
+  const browser = await chromium.launch({ channel: 'chromium', headless: true, args: ['--mute-audio'] });
+  try { const result = await generateMedia(browser); console.log(JSON.stringify(result.metadata)); } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });
