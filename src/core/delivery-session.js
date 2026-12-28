@@ -2,6 +2,7 @@ import { create as createCatalog } from './media-observer.js';
 import { createPolicy, addressForHost as renderAddress } from './routing-policy.js';
 import settings from './settings.js';
 
+const ADDRESSED_VIDEOS = 8;
 const upos = host => /^upos-[a-z0-9-]+\.bilivideo\.(?:com|cn|net)$/.test(host);
 function fileName(raw) {
   let end = raw.length;
@@ -15,6 +16,11 @@ function identity(raw) {
 export function create({ pool = settings.candidatePool } = {}) {
   const catalog = createCatalog(), policy = createPolicy(), sessions = new Map(), hosts = typeof pool === 'function' ? pool : () => pool;
   let latestCid = null, playingCid = null;
+  function use(row) {
+    if (latestCid === row.cid) return;
+    latestCid = row.cid; sessions.delete(row.cid); sessions.set(row.cid, row);
+    for (const old of [...sessions.values()].slice(0, -ADDRESSED_VIDEOS)) if (old.cid !== playingCid) old.representations.clear();
+  }
   function collect(payload) {
     for (const track of catalog.collect(payload)) {
       const file = identity(track.url);
@@ -31,7 +37,7 @@ export function create({ pool = settings.candidatePool } = {}) {
       row.duration = track.duration;
       row.representations.set(file.key, { ...file, id: track.id, kind: track.kind, bandwidth: track.bandwidth, height: track.height,
         codecs: track.codecs, codecId: track.codecId, nativeHost: policy.describe(track.url).host, urls });
-      latestCid = file.cid;
+      use(row);
     }
     return current();
   }
@@ -42,7 +48,7 @@ export function create({ pool = settings.candidatePool } = {}) {
   function request(raw) {
     const representation = get(raw);
     if (!representation) return null;
-    latestCid = representation.cid;
+    use(session(representation.cid));
     if (representation.kind === 'video') {
       const row = session(representation.cid); row.requestedVideo = representation.key; row.nativeHost = representation.nativeHost;
       row.requiredBps = representation.bandwidth;

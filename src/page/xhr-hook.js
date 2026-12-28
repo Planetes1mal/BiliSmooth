@@ -91,7 +91,7 @@ export function installXhrHook({ scope, json, parse, stringify, now, route, begi
     const returned = Reflect.apply(original.open, this, [method, address, ...remaining]);
     const tx = { xhr: this, sourceUrl, url: sourceUrl, method: String(method).toUpperCase(), range: '', bytes: 0, firstByteAt: null, listeners: [], fields: [], token: null, sent: false, finished: false, loaded: false };
     tx.openArgs = [method, ...remaining]; tx.headers = [];
-    transactions.set(this, tx); live.add(tx);
+    transactions.set(this, tx);
     addReaders(tx); return returned;
   }
   function header(name, value) {
@@ -112,7 +112,7 @@ export function installXhrHook({ scope, json, parse, stringify, now, route, begi
       tx.url = destination;
     }
     tx.fragmentKey = fragmentKey?.(tx.sourceUrl, tx.range) || null;
-    tx.sent = true; tx.startedAt = now(); tx.hiddenOverlap = !!scope.document?.hidden; tx.token = begin(tx.sourceUrl, tx.url, 'xhr', tx.method, tx.range);
+    live.add(tx); tx.sent = true; tx.startedAt = now(); tx.hiddenOverlap = !!scope.document?.hidden; tx.token = begin(tx.sourceUrl, tx.url, 'xhr', tx.method, tx.range);
     listen(tx, 'progress', event => { tx.bytes = Math.max(tx.bytes, Number(event.loaded) || 0); transfer(tx.token, { status: Number(tx.xhr.status) || 0, responseUrl: tx.xhr.responseURL || '', bytes: tx.bytes, outcome: 'progress', ...measured(tx, tx.bytes) }, 'progress'); });
     listen(tx, 'load', () => { if (transactions.get(tx.xhr) === tx && tx.xhr.readyState === 4) { tx.loaded = true; tx.prepare?.(); } });
     listen(tx, 'loadend', event => {

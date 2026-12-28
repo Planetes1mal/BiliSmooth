@@ -45,7 +45,7 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const currentMs = rate > 0 ? (end - start + 1) * 8000 / rate : Infinity;
     const record = { at, networkEpoch: epoch, currentHost, requestId: request.id, track: audio ? 'audio' : 'video', trigger, stalled, range: `bytes=${start}-${end}`, contenders: targets.map(target => target.host),
       currentMs: Number.isFinite(currentMs) ? currentMs : null, verdict: null, winner: null, runnerUp: null, samples: [], switched: false };
-    row.races.push(record);
+    row.races.push(record); if (row.races.length > C.RACES_KEPT) row.races.shift();
     session.lastRace = record;
     function decided() {
       row.automaticDelayMs = !stalled && row.automaticDelayMs ? row.automaticDelayMs * C.RACE_COOLDOWN_MULTIPLIER : C.RACE_COOLDOWN_MS;
