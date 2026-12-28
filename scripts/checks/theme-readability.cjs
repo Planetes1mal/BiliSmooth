@@ -5,6 +5,7 @@ const { build } = require('esbuild');
 const { createEvidenceOutput } = require('../lib/evidence.cjs');
 const root = path.resolve(__dirname, '../..');
 const out = createEvidenceOutput({ root, suite: 'theme-readability' });
+const LANES = 10;
 const accents = ['blue', 'teal', 'green', 'orange', 'pink', 'graphite'];
 const states = { smooth: {}, buffering: { media: { present: true, playback: 'buffering', frameHealth: { state: 'healthy' } } },
   frozen: { media: { present: true, playback: 'frozen', frameHealth: { state: 'frozen' } } }, waiting: { media: { present: false } }, blocked: { availability: { reason: 'region' } } };
@@ -46,37 +47,39 @@ async function settled() {
 (async () => {
   const floating = (await build({ absWorkingDir: root, entryPoints: ['src/ui/floating/index.js'], bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'text' } })).outputFiles[0].text;
   const settings = await fs.readFile(path.join(root, 'dist/extension/settings.js'), 'utf8');
-  const browser = await chromium.launch({ args: ['--mute-audio'] }), failures = [], cases = [];
-  try {
-    for (const theme of ['light', 'dark']) for (const accent of accents) for (const [state, extra] of Object.entries(states)) {
-      const context = await browser.newContext({ viewport: { width: 900, height: 700 }, reducedMotion: 'reduce' });
-      await context.route('https://www.bilibili.com/**', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><body style="margin:0;background:${theme === 'dark' ? '#17181A' : '#fff'}">` }));
-      const page = await context.newPage();
-      await page.goto('https://www.bilibili.com/video/BV1theme');
-      await page.addScriptTag({ content: settings });
-      await page.evaluate(({ theme, accent, extra }) => {
-        const config = BiliSmoothSettings.normalize({ theme, accent }), listeners = new Set();
-        const state = { config, media: { present: true, playback: 'playing', frameHealth: { state: 'healthy' } }, mediaGeneration: 1, bufferWallSeconds: 12.4, lastMbps: 30,
-          actualHost: 'upos-sz-mirrorcosov.bilivideo.com', allowedHosts: BiliSmoothSettings.fixedHosts, delivery: { status: 'native', canTest: true }, settingsSave: { status: 'saved' }, ...extra };
-        window.BiliSmoothRuntime = { getConfig: () => structuredClone(config), getViewState: () => ({ ...structuredClone(state), observedAt: Date.now(), speedObservedAt: Date.now() }),
-          setConfig() {}, applyRoute() { return true; }, async flushSettings() {}, retry() { return true; }, resetNetwork() {}, reload() {}, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
-      }, { theme, accent, extra });
-      await page.addScriptTag({ content: floating });
-      await page.locator('#bilismooth-floating').waitFor({ state: 'visible' });
-      const rows = [];
-      for (const phase of ['edge', 'preview', 'panel']) {
-        if (phase === 'preview') await page.locator('#bilismooth-floating #entry').hover();
-        if (phase === 'panel') await page.evaluate(() => BiliSmoothFloating.open());
-        await page.waitForFunction(phase => document.getElementById('bilismooth-floating').dataset.phase === phase, phase);
-        await page.evaluate(settled);
-        rows.push(...(await page.evaluate(measure)).map(row => ({ ...row, phase })));
-      }
-      const failed = rows.filter(row => row.contrast < row.threshold);
-      cases.push({ theme, accent, state, measured: rows.length, failed });
-      for (const row of failed) failures.push({ theme, accent, state, ...row });
-      await context.close();
+  const browser = await chromium.launch({ args: ['--mute-audio'] }), cases = [];
+  async function inspect({ theme, accent, state, extra }) {
+    const context = await browser.newContext({ viewport: { width: 900, height: 700 }, reducedMotion: 'reduce' });
+    await context.route('https://www.bilibili.com/**', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><body style="margin:0;background:${theme === 'dark' ? '#17181A' : '#fff'}">` }));
+    const page = await context.newPage();
+    await page.goto('https://www.bilibili.com/video/BV1theme');
+    await page.addScriptTag({ content: settings });
+    await page.evaluate(({ theme, accent, extra }) => {
+      const config = BiliSmoothSettings.normalize({ theme, accent }), listeners = new Set();
+      const state = { config, media: { present: true, playback: 'playing', frameHealth: { state: 'healthy' } }, mediaGeneration: 1, bufferWallSeconds: 12.4, lastMbps: 30,
+        actualHost: 'upos-sz-mirrorcosov.bilivideo.com', allowedHosts: BiliSmoothSettings.fixedHosts, delivery: { status: 'native', canTest: true }, settingsSave: { status: 'saved' }, ...extra };
+      window.BiliSmoothRuntime = { getConfig: () => structuredClone(config), getViewState: () => ({ ...structuredClone(state), observedAt: Date.now(), speedObservedAt: Date.now() }),
+        setConfig() {}, applyRoute() { return true; }, async flushSettings() {}, retry() { return true; }, resetNetwork() {}, reload() {}, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+    }, { theme, accent, extra });
+    await page.addScriptTag({ content: floating });
+    await page.locator('#bilismooth-floating').waitFor({ state: 'visible' });
+    const rows = [];
+    for (const phase of ['edge', 'preview', 'panel']) {
+      if (phase === 'preview') await page.locator('#bilismooth-floating #entry').hover();
+      if (phase === 'panel') await page.evaluate(() => BiliSmoothFloating.open());
+      await page.waitForFunction(phase => document.getElementById('bilismooth-floating').dataset.phase === phase, phase);
+      await page.evaluate(settled);
+      rows.push(...(await page.evaluate(measure)).map(row => ({ ...row, phase })));
     }
-  } finally { await browser.close(); }
+    const failed = rows.filter(row => row.contrast < row.threshold);
+    await context.close();
+    return { theme, accent, state, measured: rows.length, failed };
+  }
+  const queue = ['light', 'dark'].flatMap(theme => accents.flatMap(accent => Object.entries(states).map(([state, extra]) => ({ theme, accent, state, extra }))));
+  let next = 0;
+  async function lane() { for (let index = next++; index < queue.length; index = next++) cases[index] = await inspect(queue[index]); }
+  try { await Promise.all(Array.from({ length: LANES }, lane)); } finally { await browser.close(); }
+  const failures = cases.flatMap(({ theme, accent, state, failed }) => failed.map(row => ({ theme, accent, state, ...row })));
   const report = { generatedAt: new Date().toISOString(), scope: 'Floating control text in light/dark × 6 accents × 5 states × 3 phases', passed: failures.length === 0, failures, cases };
   await fs.writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify({ passed: report.passed, cases: cases.length, failures: failures.slice(0, 20), report: path.join(out, 'report.json') }, null, 2));
