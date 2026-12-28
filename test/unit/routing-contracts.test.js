@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import load from '../support/kernel-harness.js';
 import settings from '../../src/core/settings.js';
+import { create as createDeliverySession } from '../../src/core/delivery-session.js';
 import * as policy from '../../src/core/routing-policy.js';
 import * as probe from '../../src/page/network-probe.js';
 const A = 'upos-sz-mirrorcosov.bilivideo.com', B = 'upos-sz-mirroraliov.bilivideo.com';
@@ -19,6 +20,13 @@ test('settings v4 is the single default authority and cannot be replaced by an u
   assert.deepEqual(config.candidatePool, settings.candidatePool);
   assert.equal(config.candidatePool.length, 9);
   assert.equal(config.maxDepth, 20);
+});
+
+test('a media file is recognized by its path, whatever its query or fragment holds', () => {
+  const file = `https://${A}/upgcxcode/21/123-1-30080.m4s`, delivery = createDeliverySession();
+  delivery.collect({ data: { dash: { video: [{ id: 80, baseUrl: file + '?token=1', backupUrl: [] }] } } });
+  for (const tail of ['', '?token=2', '?next=/upgcxcode/9/456-1-30080.m4s', '#part/2', '#a?b/c', '?a#b/c']) assert.equal(delivery.get(file + tail)?.cid, '123', tail);
+  for (const other of ['data:application/wasm;base64,AGFz/bQEA', `https://${A}/?file=/123-1-30080.m4s`, '']) assert.equal(delivery.get(other), null, other);
 });
 
 test('user servers accept UPOS and bcache hosts only, never shared ones, and stay a short saved list', () => {
