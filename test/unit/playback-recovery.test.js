@@ -120,7 +120,7 @@ test('a stuck audio Range is compared and retried once on the winner without mov
     assert.equal(new URL(h.request(media(), 'bytes=0-1048575').url).hostname, A, 'video keeps its host');
     assert.equal(new URL(h.request(audio(), 'bytes=67209-126000').url).hostname, C, 'later audio Ranges keep their host');
     h.advance(30000, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, 'the Range is compared once');
-    const history = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.'));
+    const history = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v2.'));
     assert.ok(JSON.parse(history[1]).rows.every(row => !row.meanBps), 'an audio sample never rates a host');
     h.close();
   }
@@ -256,7 +256,7 @@ test('repeated stalls start a race through the back-off, a win moves the whole v
   h.advance(300, { frames: true }); next.progress(1048576); next.complete(1048576);
   stall(); await h.flush();
   assert.ok(h.api.getState().events.some(row => row.type === 'switch-stalled' && row.host === winner), 'the stall on the new host is reported');
-  const history = JSON.parse([...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.'))[1]);
+  const history = JSON.parse([...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v2.'))[1]);
   assert.ok(history.rows.some(row => row.host === winner && row.failedAt > 0), 'the new host is recorded as failed');
   h.advance(10000, { frames: true }); await h.flush();
   assert.equal(h.pending.length, 8, 'and the next race starts as soon as the minimum gap allows');
@@ -264,7 +264,7 @@ test('repeated stalls start a race through the back-off, a win moves the whole v
   h.close();
 });
 
-const historyRows = h => { const entry = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.')); return entry ? JSON.parse(entry[1]).rows : []; };
+const historyRows = h => { const entry = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v2.')); return entry ? JSON.parse(entry[1]).rows : []; };
 const rejected = h => { for (const item of h.pending) item.resolve({ status: 403 }); };
 
 test('a race stopped before a winner ends as cancelled, keeps the 10 s gap and never reads as a finished test', async () => {
@@ -338,8 +338,8 @@ test('after a network reset, cleared data or a reconnect no race starts from ear
       else play(h, 0, 1, 4000);
       stallOnce(h); h.advance(3100, { frames: true }); stallOnce(h); await h.flush(); assert.equal(h.pending.length, 2, label);
       if (evidence === 'switched host') { await h.deliver(h.pending[0]); await h.deliver(h.pending[1]); h.advance(3100, { frames: true }); play(h, 1, 2); assert.equal(h.kernel.getState().session.switchCount, 1); }
-      reset(h); await h.flush(); h.advance(500, { frames: true }); if (evidence === 'switched host') stallOnce(h);
-      await smooth(h, 5); assert.equal(h.pending.length, 2, label); assert.equal(historyRows(h).length, 0, label); h.close();
+      reset(h); await h.flush(); assert.equal(historyRows(h).length > 0, name === 'online', `${label}: only the user clears the learned speeds`); h.advance(500, { frames: true }); if (evidence === 'switched host') stallOnce(h);
+      await smooth(h, 5); assert.equal(h.pending.length, 2, label); h.close();
     }
 });
 

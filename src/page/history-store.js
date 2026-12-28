@@ -1,7 +1,7 @@
 import { createHistory } from '../core/playback-feedback.js';
 
-const LEGACY_PREFIXES = ['bilismooth.routing.rank.', 'biliSmooth.playback-feedback.v1.'];
-export const HISTORY_PREFIX = 'bilismooth.delivery-history.v1.';
+const LEGACY_PREFIXES = ['bilismooth.routing.rank.', 'biliSmooth.playback-feedback.v1.', 'bilismooth.delivery-history.v1.'];
+export const HISTORY_PREFIX = 'bilismooth.delivery-history.v2.';
 
 export function createHistoryStore({ root, json, wallNow }) {
   const nativeParse = json.parse, parse = text => Reflect.apply(nativeParse, json, [text]), stringify = value => Reflect.apply(json.stringify, json, [value]);
@@ -34,7 +34,7 @@ export function createHistoryStore({ root, json, wallNow }) {
     } catch {}
   }
   const fresh = method => (...args) => { read(); return rows[method](...args); };
-  const history = { recordRace: fresh('recordRace'), recordFailure: fresh('recordFailure'),
+  const history = { recordRace: fresh('recordRace'), recordPlayback: fresh('recordPlayback'), recordFailure: fresh('recordFailure'),
     challengers: fresh('challengers'), startHost: fresh('startHost'), clear: fresh('clear') };
   return { history, save, key };
 }

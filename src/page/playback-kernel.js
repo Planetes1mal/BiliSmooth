@@ -47,6 +47,7 @@ export function createKernel(options = {}) {
   const ledger = createLedger({ delivery, now, wallNow, document, emit, hostOf, absolute, classifyRequest: options.classifyRequest,
     playbackEvidence, requestGeneration, watchedVideo: () => monitor.watched(), watchVideo: () => monitor.watchVideo(),
     recordHostFailure: (host, at) => { if (history.recordFailure(host, at)) store.save(); },
+    recordHostSpeed: sample => { if (active() && config.selection === 'auto' && history.recordPlayback(sample)) store.save(); },
     onFragmentComplete: (key, host) => race.onFragmentComplete(key, host), afterChange: () => monitor.evaluate() });
   race = createRaceCoordinator({ root, document, now, wallNow, nativeFetch, config: () => config, active, delivery, ledger, history,
     saveHistory: store.save, log, interceptor: () => interceptor, watchedVideo: () => monitor.watched() });
@@ -60,8 +61,9 @@ export function createKernel(options = {}) {
     state.lastMediaHost = request.host || state.lastMediaHost;
     return request;
   }
-  function resetNetwork() {
-    ledger.resetNetwork(); race.stop(); history.clear(); store.save();
+  function resetNetwork({ keepHistory = false } = {}) {
+    ledger.resetNetwork(); race.stop();
+    if (!keepHistory) { history.clear(); store.save(); }
     return views.getState();
   }
   function setConfig(next) {

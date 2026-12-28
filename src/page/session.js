@@ -55,7 +55,7 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
     observer.refresh(); if (observer.availability() && reason === 'manual') return false;
     networkTransport = connectionType();
     networkEpoch++; speed.reset();
-    kernel.resetNetwork(); log('network-reset', { reason }); notify(); return true;
+    kernel.resetNetwork({ keepHistory: !['manual', 'clear-data'].includes(reason) }); log('network-reset', { reason }); notify(); return true;
   }
   function clearData() {
     episodes.end('clear-data', transfers.hosts().actualHost); sync.save(settings.defaults); resetNetwork('clear-data');

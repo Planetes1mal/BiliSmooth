@@ -105,7 +105,7 @@ async function run(adaptive, directory, server, metadata, video, clusterOffset, 
     page.on('requestfailed', request => run.networkErrors.push({ host: new URL(request.url()).hostname, error: request.failure()?.errorText }));
     await page.goto(pageUrl);
     if (adaptive) {
-      await page.evaluate(B => localStorage.setItem('bilismooth.delivery-history.v1.America/New_York|en-US', JSON.stringify({ version: 1,
+      await page.evaluate(B => localStorage.setItem('bilismooth.delivery-history.v2.America/New_York|en-US', JSON.stringify({ version: 1,
         rows: BiliSmoothSettings.candidatePool.map(host => ({ host, meanBps: host === B ? 1000000 : null, weight: host === B ? 1 : 0,
           measuredAt: host === B ? Date.now() : 0, failedAt: host === B ? 0 : Date.now() })) })), B);
       await page.reload();
