@@ -31,7 +31,6 @@ function observe() {
   const work = await fs.mkdtemp(path.join(local.tmp, `real-surface-${version}-`)), extension = path.join(work, 'extension');
   await fs.cp(path.join(root, 'dist/extension'), extension, { recursive: true });
   await assertBuildMatches(root, extension);
-  report.workDirectory = path.relative(root, work).replaceAll('\\', '/');
   let context;
   try {
     context = await chromium.launchPersistentContext(path.join(work, 'profile'), { channel: 'chromium', headless: true, viewport: report.viewport, colorScheme: 'light', locale: 'zh-CN',
@@ -98,7 +97,7 @@ function observe() {
     check('No uncaught page errors from the extension', !report.errors.some(message => /bilismooth/i.test(message)), report.errors);
     report.status = report.checks.every(row => row.passed) ? 'passed' : 'issues-observed';
   } catch (error) { report.fatal = String(error.stack || error); report.status = 'incomplete'; }
-  finally { await context?.close(); }
+  finally { await context?.close(); await fs.rm(work, { recursive: true, force: true, maxRetries: 3 }); }
   report.finishedAt = new Date().toISOString();
   const file = path.join(output, `real-surface-${version}.json`);
   await fs.writeFile(file, JSON.stringify(report, null, 2) + '\n');

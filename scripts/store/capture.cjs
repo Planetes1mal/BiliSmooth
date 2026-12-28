@@ -117,7 +117,7 @@ This command does not upload or publish anything.`);
     };
     await fs.writeFile(path.join(out, 'capture.json'), JSON.stringify(details, null, 2) + '\n');
     console.log(JSON.stringify({ stage: 'local-only', ...details }));
-  } finally { await context.close(); }
+  } finally { await context.close(); await fs.rm(path.join(out, 'profile'), { recursive: true, force: true, maxRetries: 3 }); }
 
   console.log(JSON.stringify({ screenshots: assets, locale, capture: out }));
 }
