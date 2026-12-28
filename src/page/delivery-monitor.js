@@ -3,7 +3,7 @@ import { constants as C, decide, behindCount, countedStalls } from '../core/deli
 const playerEvents = ['waiting', 'stalled', 'playing', 'canplay', 'suspend', 'pause', 'seeking', 'seeked', 'emptied', 'ended', 'error'];
 
 export function createDeliveryMonitor({ root, document, now, wallNow, config, active, delivery, ledger, race, returnPath, playbackEvidence, getPlayer, log }) {
-  let watchedVideo = null;
+  let watchedVideo = null, seekingAt = null;
   const every = (root.setInterval || globalThis.setInterval).bind(root);
   function playerContext() {
     return { readyState: Number.isFinite(watchedVideo?.readyState) ? watchedVideo.readyState : null,
@@ -12,6 +12,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
   }
   function onPlayerEvent(event) {
     log('player-event', { source: event.type, ...playerContext() });
+    if (event.type === 'seeking') seekingAt = now();
     if (event.type === 'emptied') { race.stop(); ledger.newMedia(); }
     else if (['pause', 'seeking', 'ended', 'error'].includes(event.type) && !playbackEvidence()?.startupPending) race.stop();
   }
@@ -29,7 +30,8 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
     watchVideo(false); ledger.confirmPlaying();
     if (!active() || config().selection !== 'auto' || !config().stallRecovery || document?.hidden || !watchedVideo || watchedVideo.ended || watchedVideo.error) return;
     const evidence = playbackEvidence(), session = delivery.current();
-    if (!evidence || !session || !evidence.startupPending && (watchedVideo.paused || watchedVideo.seeking)) return;
+    if (!evidence || !session || !evidence.startupPending && watchedVideo.paused) return;
+    const seeking = !evidence.startupPending && watchedVideo.seeking;
     const row = ledger.retained(session.cid), at = now(), epoch = ledger.epoch(), wall = wallNow();
     const stalls = countedStalls(evidence.stalls, { since: row.stallsHandledAt, now: wall }), stalled = stalls.length > 0;
     const lastSwitch = session.activeEpoch === epoch && row.switches.filter(change => change.scope === 'video').at(-1);
@@ -39,7 +41,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
       lastSwitch.stalledAt = regret.at; ledger.noteFailure(session.cid, lastSwitch.toHost, regret.at);
       log('switch-stalled', { host: lastSwitch.toHost, afterMs: regret.at - lastSwitch.at });
     }
-    if ((regret || lastSwitch?.stalledAt > row.stallsHandledAt && wall - lastSwitch.stalledAt <= C.STALL_TRIGGER_WINDOW_MS || stalls.length >= C.STALL_TRIGGER_COUNT)
+    if (!seeking && (regret || lastSwitch?.stalledAt > row.stallsHandledAt && wall - lastSwitch.stalledAt <= C.STALL_TRIGGER_WINDOW_MS || stalls.length >= C.STALL_TRIGGER_COUNT)
       && race.testRoutes({ trigger: 'stalls', stalled: true })) { row.stallsHandledAt = wall; return; }
     const requests = [...ledger.mediaRequests.values()].sort((a, b) => (a.representationKind === 'audio') - (b.representationKind === 'audio'));
     const quietVideo = host => requests.some(item => item.representationKind === 'video' && item.host === host && item.quiet);
@@ -48,7 +50,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
       if (request.cid !== session.cid || request.networkEpoch !== epoch || request.mediaGeneration !== evidence.mediaGeneration
         || request.player !== watchedVideo && !(request.player === null && evidence.startupPending) || request.hiddenOverlap) continue;
       const key = ledger.fragmentKey(request.originalUrl, request.range), range = /^bytes=(\d+)-(\d+)$/.exec(request.range);
-      if (!range) continue;
+      if (!range || seeking && !(request.startedAt >= seekingAt - C.DELIVERY_TICK_MS)) continue;
       const rangeBytes = Number(range[2]) - Number(range[1]) + 1, raced = row.raced.has(key);
       if (request.bytes >= rangeBytes || returnPath().watch(request, key, rangeBytes)) continue;
       request.quiet = !raced && at - request.lastByteAt > C.DELIVERY_TICK_MS && rangeBytes >= C.STUCK_RANGE_MIN_BYTES;
