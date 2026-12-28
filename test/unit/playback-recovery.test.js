@@ -9,10 +9,10 @@ const payload = (cid = '42231991605', fps = '60') => ({ data: { dash: { video: [
   baseUrl: media(A, cid), backupUrl: [media(B, cid)], width: 3840, height: 2160, frame_rate: fps }],
   audio: [{ id: 30232, bandwidth: 132000, baseUrl: audio(C, cid), backupUrl: [audio(B, cid)] }] } } });
 const preparing = { paused: true, seeking: true, readyState: 1, currentTime: 139 };
-function harness({ initial = {}, config = {}, fps = '60', rvfc = false } = {}) {
+function harness({ initial = {}, config = {}, fps = '60', rvfc = false, random = 0.9 } = {}) {
   const pending = [], h = loadKernel({ session: true, now: 1788836240000, video: initial, rvfc,
     config: { enabled: true, selection: 'auto', stallRecovery: true, ...config }, payload: payload('42231991605', fps),
-    globals: { ProgressEvent: class extends Event {}, Math: Object.assign(Object.create(Math), { random: () => 0.9 }) },
+    globals: { ProgressEvent: class extends Event {}, Math: Object.assign(Object.create(Math), { random: () => random }) },
     fetch: (url, init) => new Promise(resolve => pending.push({ url, init, resolve })) });
   h.pending = pending;
   h.request = (raw = media(), range = 'bytes=0-1048575', timeout) => {
@@ -42,6 +42,13 @@ test('presentation and low buffer alone cannot start a route comparison without 
     assert.equal(state.media.frameHealth.state, expected, name);
     assert.equal(h.pending.length, 0, name);
   }
+});
+
+test('a race tries a random server only while the viewer is not waiting', () => {
+  const hosts = h => h.pending.map(item => new URL(item.url).hostname), best = [B, 'upos-sz-mirrorali.bilivideo.com'];
+  const stuck = harness({ initial: preparing, random: 0 }); stuck.buffer(0); stuck.video.emit('loadedmetadata'); stuck.video.emit('seeking');
+  stuck.request(); stuck.advance(1500, { move: false }); assert.deepEqual(hosts(stuck), best); stuck.close();
+  const manual = harness({ random: 0 }); manual.buffer(30); manual.request(); assert.equal(manual.kernel.testRoutes(), true); assert.notDeepEqual(hosts(manual), best); manual.close();
 });
 
 test('measured requests retry safely, disable unconfirmed synthetic timeouts and detect shortfall on send', async () => {

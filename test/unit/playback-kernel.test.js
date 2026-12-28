@@ -230,7 +230,7 @@ test('measured races preserve issued signatures, bound Range bytes and route on 
     assert.equal(pending[1].url, issued.replace(A, B), name);
     for (const item of pending) {
       assert.deepEqual(item.init.headers, { Range: wantedRange }, name);
-      assert.equal(item.init.credentials, 'omit'); assert.equal(item.init.mode, 'cors'); assert.equal(item.init.cache, 'reload', name);
+      assert.equal(item.init.credentials, 'omit'); assert.equal(item.init.mode, 'cors'); assert.equal(item.init.cache, wantedRange === range ? 'reload' : 'no-store', name);
     }
     const response = status => ({ status, body: { getReader: () => ({ read: async () => ({ done: false, value: new Uint8Array(expectedBytes) }) }) } });
     if (completesDuringRace) { await h.advance(100); xhr.progress(end - start + 1); xhr.complete(end - start + 1); }
@@ -487,11 +487,12 @@ test('a Range the browser answers from its cache measures no server, whether an 
     const h = loadKernel({ store, now: base, globals: { Math: Object.assign(Object.create(Math), { random: () => 0.9 }) }, fetch: (address, init) => new Promise(resolve => pending.push({ address, init, resolve })) });
     h.scope.__playinfo__ = { dash: { video: [{ id: 80, bandwidth: 2000000, baseUrl: url(N), backupUrl: [] }] } };
     const speed = host => (JSON.parse(store.get(key)).rows.find(row => row.host === host)?.meanBps || 0) / 1e6, measured = () => h.kernel.getState().session.hosts.map(row => row.host);
-    const play = async (serial, firstByteMs, bodyMs) => {
-      const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', url(N)); xhr.setRequestHeader('Range', `bytes=${serial * size}-${(serial + 1) * size - 1}`); xhr.send();
-      await h.advance(firstByteMs); xhr.progress(1); await h.advance(bodyMs); xhr.complete(size); return new URL(xhr.url).hostname;
+    const send = (start, length) => { const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', url(N)); xhr.setRequestHeader('Range', `bytes=${start}-${start + length - 1}`); xhr.send(); return xhr; };
+    const play = async (serial, firstByteMs, bodyMs, length = size) => {
+      const xhr = send(serial * size, length);
+      await h.advance(firstByteMs); xhr.progress(1); await h.advance(bodyMs); xhr.complete(length); return new URL(xhr.url).hostname;
     };
-    return { h, pending, speed, measured, play };
+    return { h, pending, speed, measured, send, play };
   };
   const tested = (host, mbps) => ({ host, meanBps: mbps * 1e6, weight: 1, measuredAt: base - 3600000, failedAt: 0 });
   const again = page([tested(N, 4), tested(HW, 8)]);
@@ -499,10 +500,11 @@ test('a Range the browser answers from its cache measures no server, whether an 
   assert.deepEqual([again.speed(N), again.measured()], [4, []], 'a reloaded page replays Ranges in a few milliseconds');
   assert.equal(again.h.kernel.testRoutes(), true); assert.equal(Math.round(again.h.kernel.getState().session.lastRace.currentMs), 1573, 'the comparison uses the speed known for the current server');
   const raced = page([tested(HW, 20), tested('upos-sz-mirrorali.bilivideo.com', 1)]), { h, pending } = raced;
-  assert.equal(await raced.play(0, 500, 4000), N); assert.equal(h.kernel.testRoutes(), true);
-  const [first, last] = pending[0].init.headers.Range.slice(6).split('-').map(Number); assert.equal(first, size);
-  await h.advance(400); pending.find(item => item.address === url(HW)).resolve({ status: 206, body: { getReader: () => ({ read: async () => ({ done: false, value: new Uint8Array(last - first + 1) }) }) } }); await h.flush();
+  const small = size / 2;
+  assert.equal(await raced.play(0, 500, 4000), N); raced.send(size, small); await h.advance(1200); assert.equal(h.kernel.testRoutes(), true);
+  assert.equal(pending[0].init.headers.Range, `bytes=${size}-${size + small - 1}`, 'the comparison covers the whole small Range');
+  await h.advance(400); pending.find(item => item.address === url(HW)).resolve({ status: 206, body: { getReader: () => ({ read: async () => ({ done: false, value: new Uint8Array(small) }) }) } }); await h.flush();
   await h.advance(60000); const known = raced.speed(HW);
-  assert.equal(await raced.play(1, 160, 40), HW); assert.deepEqual([raced.speed(HW), raced.measured()], [known, [N]], 'the compared part came from the cache even when the browser asked the server first');
+  assert.equal(await raced.play(1, 160, 40, small), HW); assert.deepEqual([raced.speed(HW), raced.measured()], [known, [N]], 'the compared Range came from the cache even when the browser asked the server first');
   assert.equal(await raced.play(2, 160, 840), HW); assert.notEqual(raced.speed(HW), known); assert.deepEqual(raced.measured(), [N, HW], 'the next Range is measured again');
 });

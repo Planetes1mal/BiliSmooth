@@ -18,7 +18,10 @@ test('settings v4 is the single default authority and cannot be replaced by an u
   assert.equal(config.schemaVersion, 5);
   assert.equal(config.pcdnHost, A);
   assert.deepEqual(config.candidatePool, settings.candidatePool);
-  assert.equal(config.candidatePool.length, 9);
+  assert.equal(config.candidatePool.length, 8);
+  const gone = 'upos-sz-mirrorhwov.bilivideo.com', choice = value => { const { selection, pcdnHost } = settings.normalize({ selection: 'fixed', pcdnHost: gone, ...value }); return [selection, pcdnHost]; };
+  assert.deepEqual(choice(), ['auto', A], 'a built-in server that no longer exists gives way to Automatic');
+  assert.deepEqual(choice({ customHosts: [gone] }), ['fixed', gone], 'the user may still add it');
   assert.equal(config.maxDepth, 20);
 });
 

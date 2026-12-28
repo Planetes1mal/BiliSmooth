@@ -26,7 +26,7 @@ BiliSmooth 4.0.0 recovers from slow or silent servers much sooner, starts videos
 
 ### Performance
 
-- After a server change, the player reuses the part that was downloaded to compare servers instead of fetching it again ([#50](https://github.com/Planetes1mal/BiliSmooth/pull/50)).
+- After a server change, small segments that were downloaded to compare servers are reused instead of fetched again ([#50](https://github.com/Planetes1mal/BiliSmooth/pull/50)).
 - Silent servers are noticed after about a second, also in the middle of a download and after seeking ([#45](https://github.com/Planetes1mal/BiliSmooth/pull/45), [#49](https://github.com/Planetes1mal/BiliSmooth/pull/49), [#51](https://github.com/Planetes1mal/BiliSmooth/pull/51)).
 - Video and audio leave a broken server together ([#46](https://github.com/Planetes1mal/BiliSmooth/pull/46)).
 - Less processor time while a video opens and plays, while the mouse moves over the player, and while the dashboard is open ([#1](https://github.com/Planetes1mal/BiliSmooth/pull/1), [#2](https://github.com/Planetes1mal/BiliSmooth/pull/2), [#5](https://github.com/Planetes1mal/BiliSmooth/pull/5), [#10](https://github.com/Planetes1mal/BiliSmooth/pull/10), [#20](https://github.com/Planetes1mal/BiliSmooth/pull/20), [#23](https://github.com/Planetes1mal/BiliSmooth/pull/23), [#26](https://github.com/Planetes1mal/BiliSmooth/pull/26), [#37](https://github.com/Planetes1mal/BiliSmooth/pull/37), [#38](https://github.com/Planetes1mal/BiliSmooth/pull/38), [#41](https://github.com/Planetes1mal/BiliSmooth/pull/41)).
@@ -41,6 +41,7 @@ BiliSmooth 4.0.0 recovers from slow or silent servers much sooner, starts videos
 - After lowering the quality, servers were still judged by the higher bitrate ([#42](https://github.com/Planetes1mal/BiliSmooth/pull/42)).
 - Servers that redirect to another machine were never seen as slow ([#44](https://github.com/Planetes1mal/BiliSmooth/pull/44)).
 - After the last allowed server change, a broken server was kept ([#48](https://github.com/Planetes1mal/BiliSmooth/pull/48)).
+- While the picture was stuck, BiliSmooth sometimes tried a random server, even one that refuses your region, instead of the best known ones ([#55](https://github.com/Planetes1mal/BiliSmooth/pull/55)).
 - The floating control covered the picture in web full screen on bangumi pages ([#28](https://github.com/Planetes1mal/BiliSmooth/pull/28)).
 - The floating control left its chosen corner after a resize or reload ([#6](https://github.com/Planetes1mal/BiliSmooth/pull/6)).
 - Several open Bilibili tabs overwrote each other's learned speeds ([#8](https://github.com/Planetes1mal/BiliSmooth/pull/8)).
@@ -50,6 +51,7 @@ BiliSmooth 4.0.0 recovers from slow or silent servers much sooner, starts videos
 
 ### Removed
 
+- The built-in server **Huawei overseas**, which no longer exists. If it was your fixed server, BiliSmooth goes back to **Automatic** ([#55](https://github.com/Planetes1mal/BiliSmooth/pull/55)).
 - The **When to replace** and **Include Akamai servers** settings, which are no longer needed ([#18](https://github.com/Planetes1mal/BiliSmooth/pull/18)).
 
 **Full changelog**: https://github.com/Planetes1mal/BiliSmooth/compare/v3.0.0...v4.0.0

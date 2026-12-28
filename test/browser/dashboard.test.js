@@ -9,7 +9,7 @@ const root = path.resolve(import.meta.dirname, '../..');
 const dist = path.join(root, 'dist/extension');
 const version = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const origin = 'http://bilismooth-dashboard.test';
-const [cos, ali, hw] = ['upos-sz-mirrorcosov', 'upos-sz-mirroraliov', 'upos-sz-mirrorhwov'].map(name => name + '.bilivideo.com');
+const [cos, ali, hw] = ['upos-sz-mirrorcosov', 'upos-sz-mirroraliov', 'upos-tf-all-hw'].map(name => name + '.bilivideo.com');
 const config = { enabled: true, selection: 'auto', pcdnHost: cos, mcdnStrategy: 'proxy-all', portHeuristic: true, stallRecovery: true,
   p2pGuard: false, lang: 'zh', accent: 'blue', theme: 'light', floatingEntryType: 'icon' };
 const playing = { present: true, playback: 'playing', frameHealth: { state: 'healthy', ageMs: 16 } };
@@ -119,9 +119,9 @@ describe('dashboard', { concurrency: 8 }, () => {
     assert.deepEqual((await page.locator('.kpi strong').allTextContents()).map(value => value.trim()), ['—', '—', '—', '—']);
     assert.equal((await page.locator('#live-speed').textContent()).trim(), '—');
     await page.locator('.nav a[data-page="routes"]').click();
-    assert.deepEqual(await page.locator('.hostrows .speed').allTextContents(), Array(9).fill('未测速'));
-    assert.deepEqual(await page.locator('.hostrows .ttfb').allTextContents(), Array(9).fill('—'));
-    assert.deepEqual(await page.locator('.hostrows .fit').allTextContents(), Array(9).fill('—'));
+    assert.deepEqual(await page.locator('.hostrows .speed').allTextContents(), Array(8).fill('未测速'));
+    assert.deepEqual(await page.locator('.hostrows .ttfb').allTextContents(), Array(8).fill('—'));
+    assert.deepEqual(await page.locator('.hostrows .fit').allTextContents(), Array(8).fill('—'));
     await page.locator('.nav a[data-page="logs"]').click();
     assert.deepEqual((await page.locator('.stats strong').allTextContents()).map(value => value.trim()), ['—', '—', '—']);
   });

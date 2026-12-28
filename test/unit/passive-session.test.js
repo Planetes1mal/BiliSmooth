@@ -48,7 +48,7 @@ test('compact snapshot reads cached observations and delivery flags without cons
   assert.equal(view.media.present, true); assert.equal(view.bufferWallSeconds, 14.5);
   assert.equal(view.observedAt, 100000); assert.equal(view.events, undefined); assert.equal(view.session, undefined);
   view.config.candidatePool.length = 0; view.media.frameHealth.state = 'modified';
-  assert.equal(h.api.getConfig().candidatePool.length, 9); assert.notEqual(h.api.getViewState().media.frameHealth.state, 'modified');
+  assert.equal(h.api.getConfig().candidatePool.length, 8); assert.notEqual(h.api.getViewState().media.frameHealth.state, 'modified');
   h.kernelState.needReload = true; h.kernelState.delivery.status = 'testing';
   assert.equal(h.api.getViewState().needReload, true); assert.equal(h.api.getViewState().delivery.status, 'testing');
 });

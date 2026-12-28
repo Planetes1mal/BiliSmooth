@@ -44,7 +44,7 @@ export function clock(at) {
 
 const providers = {
   'upos-sz-mirrorcosov': ['腾讯云海外', 'Tencent overseas'], 'upos-sz-mirroraliov': ['阿里云海外', 'Alibaba overseas'],
-  'upos-sz-mirrorhwov': ['华为云海外', 'Huawei overseas'], 'upos-sz-mirrorali': ['阿里云', 'Alibaba'], 'upos-sz-mirrorhw': ['华为云', 'Huawei'],
+  'upos-sz-mirrorali': ['阿里云', 'Alibaba'], 'upos-sz-mirrorhw': ['华为云', 'Huawei'],
   'upos-sz-mirrorcos': ['腾讯云', 'Tencent'], 'upos-sz-mirrorhwb': ['华为云 B', 'Huawei B'], 'upos-tf-all-hw': ['华为云 TF', 'Huawei TF'],
   'upos-tf-all-tx': ['腾讯云 TF', 'Tencent TF'], 'upos-hz-mirrorakam': ['Akamai', 'Akamai']
 };
