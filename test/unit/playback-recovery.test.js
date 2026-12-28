@@ -305,6 +305,17 @@ test('a seek that waits for a silent Range is rescued, a Range from before the s
   }
 });
 
+test('a seek whose Range goes to the last winner leaves it too when it stays silent', async () => {
+  const h = harness({ rvfc: true }); h.buffer(40); h.advance(3000, { frames: true }); let retry;
+  const range = 'bytes=8388608-9437183', first = h.request(); h.advance(300, { frames: true }); first.progress(1048576); first.complete(1048576);
+  assert.equal(h.api.retry(), true); h.advance(600, { frames: true }); await h.deliver(h.pending[0]); await h.deliver(h.pending[1]);
+  const [winner, runnerUp] = h.pending.map(item => new URL(item.url).hostname); assert.equal(h.kernel.getState().session.lastRace.verdict, 'current-fastest');
+  h.video.seeking = true; h.video.emit('seeking'); h.buffer(0);
+  h.request(media(), range, () => { retry = h.request(media(), range); }); h.advance(1250, { move: false }); assert.equal(new URL(retry.url).hostname, winner);
+  h.advance(2050, { move: false }); retry.cancel();
+  assert.equal(new URL(h.request(media(), range).url).hostname, runnerUp, 'no byte in two seconds is a failure, seeking or not'); assert.equal(h.pending.length, 2, 'the gap between comparisons holds'); h.close();
+});
+
 test('late old requests and race results cannot move a new network, player or video session', async () => {
   for (const cause of ['network reset', 'player replacement', 'new video']) {
     const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');

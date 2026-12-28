@@ -108,7 +108,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
         const failed = ['timeout', 'network-error', 'http-error'].includes(event.outcome)
           || event.outcome === 'aborted' && event.playing && !event.complete && (request.representationKind === 'video' || !(event.bytes > 0))
             && request.mediaGeneration === requestGeneration() && request.player === player && event.elapsedMs >= C.NO_RESPONSE_MS
-            && (playbackEvidence()?.startupPending || !player?.seeking && !player?.paused);
+            && (playbackEvidence()?.startupPending || !player?.paused && (!player?.seeking || !(event.bytes > 0)));
         if (failed) {
           const row = retained(request.cid), fragment = fragmentState(row, key); fragment.failedHosts.add(request.host);
           if (fragment.host === request.host) row.raced.delete(key);
