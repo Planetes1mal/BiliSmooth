@@ -1,9 +1,15 @@
 import { constants as C, beatsCurrent } from '../core/delivery-policy.js';
 import { race } from './network-probe.js';
 
-export function createRaceCoordinator({ root, document, now, wallNow, nativeFetch, config, active, delivery, ledger, history, saveHistory, log, interceptor, watchedVideo }) {
+export function createRaceCoordinator({ root, document, now, wallNow, nativeFetch, config, active, delivery, ledger, history, fasterHost, saveHistory, log, interceptor, watchedVideo }) {
   let measuredRace = null;
   const failedOther = (row, host, key) => row.failures.some(failure => failure.host === host && failure.stuckKey !== key);
+  function worthRestart(request, key) {
+    const row = ledger.retained(request.cid), { sample, carries } = row.winner;
+    if (request.representationKind === 'audio' || carries || delivery.issuedHosts(request.originalUrl).includes(sample.host) || failedOther(row, request.host, key)) return true;
+    const [start, end] = request.range.slice(6).split('-').map(Number);
+    return now() - request.silentSince >= sample.firstByteMs + (end - start + 1) * (sample.elapsedMs - sample.firstByteMs) / sample.bytes;
+  }
   function stop() {
     const round = measuredRace; measuredRace = null; round?.controller.abort();
     if (!round || round.record.verdict) return;
@@ -27,7 +33,8 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const end = request.completedAt ? start + C.RACE_SAMPLE_BYTES - 1 : Math.min(Number(match[2]), start + C.RACE_SAMPLE_BYTES - 1);
     if (start > end) return false;
     const currentHost = request.host, candidates = delivery.candidates(request.originalUrl).filter(host => host !== currentHost);
-    const targets = history.challengers(candidates, config().customHosts).map(host => ({ host, url: delivery.addressForHost(request.originalUrl, host) }));
+    const picked = history.challengers(candidates, config().customHosts, delivery.issuedHosts(request.originalUrl)), faster = fasterHost(request.originalUrl, currentHost);
+    const targets = [...new Set([...faster ? [faster] : [], ...picked])].slice(0, C.RACE_CHALLENGERS).map(host => ({ host, url: delivery.addressForHost(request.originalUrl, host) }));
     if (!targets.length) return false;
     const measured = ledger.measurementFor(session.cid, currentHost);
     const sustained = measured?.goodputBps ? Math.min(measured.goodputBps, measured.recentBps) : 0;
@@ -42,7 +49,8 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
       ledger.noteHostFailure(request, currentHost); row.failures.at(-1).stuckKey = key;
     }
     const startedAt = now(), startedBytes = request.bytes, silent = () => !request.completedAt && now() - request.lastByteAt >= C.STUCK_SILENT_MS;
-    const currentRate = silent() ? 0 : request.bytes * 8000 / ((request.completedAt || now()) - request.startedAt) || (request.completedAt ? sustained : 0);
+    const measurable = request.completedAt || request.bytes >= C.STUCK_LOADED_MIN_BYTES || now() - (request.firstByteAt ?? Infinity) >= C.STUCK_TRANSFER_MIN_MS;
+    const currentRate = silent() ? 0 : !measurable && trigger !== 'errors' && sustained || request.bytes * 8000 / ((request.completedAt || now()) - request.startedAt) || (request.completedAt ? sustained : 0);
     const rate = Math.min(currentRate, measured?.recentBps ?? Infinity);
     const currentMs = rate > 0 ? (end - start + 1) * 8000 / rate : Infinity;
     const record = { at, networkEpoch: epoch, currentHost, requestId: request.id, track: audio ? 'audio' : 'video', trigger, stalled, range: `bytes=${start}-${end}`, contenders: targets.map(target => target.host),
@@ -66,13 +74,13 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     race({ scope: root, now, fetch: nativeFetch, signal: round.controller.signal, range: { start, end }, targets,
       onWinner(sample) {
         if (measuredRace !== round) return;
-        record.winner = sample.host; record.samples = [sample]; row.winnerCarries = carries(sample);
+        record.winner = sample.host; record.samples = [sample]; row.winner = { sample, carries: carries(sample) };
         const quiet = !(currentMs < Infinity) || silent();
         if (round.completedHost && round.completedHost !== sample.host || finishesFirst(sample)) { record.verdict = 'current-fastest'; decided(); }
-        else if (quiet || beatsCurrent(sample.elapsedMs, currentMs)) {
+        else if (quiet ? trigger !== 'stuck' || worthRestart(request, key) : beatsCurrent(sample.elapsedMs, currentMs)) {
           const previousHost = session.activeEpoch === epoch && session.activeHost || currentHost;
           const scope = keepHost || quiet && !failedBefore && !carries(sample) || previousHost === sample.host ? 'fragment' : 'video';
-          ledger.fragmentState(row, key).host = sample.host;
+          const fragment = ledger.fragmentState(row, key); fragment.host = sample.host; fragment.failedHosts.delete(sample.host);
           if (scope === 'fragment') {
             if (!audio && (!session.activeHost || session.activeEpoch !== epoch)) session.activeHost = keepHost ? currentHost : null;
             record.verdict = 'fragment';
@@ -92,7 +100,7 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
       if (measuredRace !== round) return;
       const received = Math.max(...result.samples.map(sample => sample.bytes));
       measuredRace = null; history.recordRace(result.samples.filter(sample => audio ? !sample.ok : !pastEnd(sample, received))); saveHistory(); record.samples = result.samples; record.runnerUp = result.runnerUp?.host || null; row.runnerUp = result.runnerUp && carries(result.runnerUp) ? record.runnerUp : null;
-      if (!record.winner) { record.verdict = 'no-completion'; decided(); }
+      if (!record.winner) { record.verdict = 'no-completion'; decided(); row.raced.delete(key); }
       log('race', { reason: 'finished', id: request.id, host: record.winner || currentHost, bytes: result.totalBytes });
     }).catch(() => { if (measuredRace === round) stop(); });
     return true;
@@ -101,7 +109,7 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const last = delivery.current().lastRace, row = ledger.retained(request.cid), audio = request.representationKind === 'audio';
     const beaten = last?.currentHost === request.host && ['switched', 'fragment'].includes(last.verdict);
     if (!last?.winner || !beaten && now() - request.lastByteAt < C.STUCK_SILENT_MS || last.networkEpoch !== ledger.epoch()
-      || wallNow() >= row.nextTestAt || !audio && (last.track === 'audio' || !row.winnerCarries && !failedOther(row, request.host, key))) return false;
+      || wallNow() >= row.nextTestAt || !worthRestart(request, key)) return false;
     const fragment = ledger.fragmentState(row, key), host = last.winner;
     if (request.host === host || fragment.host === host || fragment.failedHosts.has(host) || !delivery.addressForHost(request.originalUrl, host)) return false;
     fragment.host = host;

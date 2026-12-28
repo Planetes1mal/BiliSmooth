@@ -3,7 +3,7 @@ import { create as createThroughput } from '../core/throughput.js';
 
 export function createLedger({ delivery, now, wallNow, document, emit, hostOf, absolute, classifyRequest, playbackEvidence, requestGeneration,
   watchedVideo, watchVideo, recordHostFailure, recordHostSpeed, onFragmentComplete, onPlaying, afterChange }) {
-  const mediaRequests = new Map(), recentFragments = new Map(), retention = new Map(), measurements = new Map(), requestedCids = new Set();
+  const mediaRequests = new Map(), recentFragments = new Map(), retention = new Map(), measurements = new Map(), requestedCids = new Set(), unanswered = new Map();
   let requestSerial = 0, networkEpoch = 0, mediaGeneration, playingCid = null;
 
   function retained(cid) {
@@ -52,6 +52,10 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
     const cid = [...requestedCids].find(fits);
     if (cid) play(cid);
   }
+  function silentSince(request) {
+    const last = unanswered.get(request.representationKind);
+    return last?.key === fragmentKey(request.originalUrl, request.range) && request.startedAt - last.at < C.STUCK_SILENT_MS ? last.since : request.startedAt;
+  }
   function beginRequest(originalUrl, url, transport, method, range = '') {
     watchVideo();
     let kind = 'unknown';
@@ -65,7 +69,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
       cid: representation?.cid ?? null, fileCid, representationKind: representation?.kind ?? null,
       mediaGeneration, player: watchedVideo() };
     if (['video', 'audio'].includes(request.representationKind) && transport === 'xhr') {
-      request.bytes = 0; request.firstByteAt = null; request.lastByteAt = request.startedAt; request.hiddenOverlap = !!document?.hidden; mediaRequests.set(request.id, request);
+      request.bytes = 0; request.firstByteAt = null; request.lastByteAt = request.startedAt; request.silentSince = silentSince(request); request.hiddenOverlap = !!document?.hidden; mediaRequests.set(request.id, request);
     }
     const { player, ...observed } = request;
     emit({ type: 'request', ...observed, playing: playing(request) }); afterChange(); return request;
@@ -78,10 +82,11 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
       elapsedMs: Math.max(0, now() - request.startedAt), bytes: 0, complete: false, playing: playing(request), ...detail };
     emit(event);
     if (mediaRequests.has(request.id)) {
-      if (event.bytes > request.bytes) request.lastByteAt = now();
+      if (event.bytes > request.bytes) request.lastByteAt = request.silentSince = now();
       request.bytes = event.bytes; request.firstByteAt = event.firstByteAt; request.hiddenOverlap = event.hiddenOverlap;
       if (type === 'transfer') {
         mediaRequests.delete(request.id);
+        if (!event.complete) unanswered.set(request.representationKind, { key: fragmentKey(request.originalUrl, request.range), since: request.silentSince, at: now() });
         if (event.complete && request.representationKind === 'video') { request.completedAt = event.completedAt; recentFragments.set(request.cid, request); }
       }
     }
@@ -94,7 +99,8 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
             && request.mediaGeneration === requestGeneration() && request.player === player && event.elapsedMs >= C.NO_RESPONSE_MS
             && (playbackEvidence()?.startupPending || !player?.seeking && !player?.paused);
         if (failed) {
-          fragmentState(retained(request.cid), key).failedHosts.add(request.host);
+          const row = retained(request.cid), fragment = fragmentState(row, key); fragment.failedHosts.add(request.host);
+          if (fragment.host === request.host) row.raced.delete(key);
           if (request.representationKind === 'video') noteHostFailure(request, request.host);
         } else if (event.complete) {
           retained(request.cid).fragments.delete(key);

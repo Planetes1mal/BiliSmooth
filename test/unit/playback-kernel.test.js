@@ -437,8 +437,8 @@ test('automatic playback starts on a trusted history host without probing and re
   const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', url(A)); xhr.setRequestHeader('Range', 'bytes=0-1048575'); xhr.send();
   assert.equal(new URL(xhr.url).hostname, A, 'no history: the issued host');
   await h.advance(1000); assert.equal(h.kernel.testRoutes(), true);
-  assert.equal(pending.length, 2); assert.equal(new URL(pending[0].address).hostname, U);
-  assert.equal(pending[0].address, url(U)); assert.equal(pending[0].init.credentials, 'omit');
+  assert.deepEqual(pending.map(item => item.address), [url(B), url(U)], 'the issued backup and the user server are compared');
+ assert.equal(pending[0].init.credentials, 'omit');
 });
 
 test('ordinary fragments rate the requested host, so a start never leaves a fast issued host for a slower tested one', async () => {

@@ -59,8 +59,7 @@ export function createRouter({ config, policy, delivery, ledger, history, state,
       const row = ledger.retained(session.cid), fragment = row.fragments.get(ledger.fragmentKey(raw, range));
       let host = fragment?.host || (session.activeEpoch === ledger.epoch() ? session.activeHost : null);
       if (fragment?.failedHosts.size) {
-        host = fragment.host && !fragment.failedHosts.has(fragment.host) ? fragment.host
-          : row.runnerUp && !fragment.failedHosts.has(row.runnerUp) ? row.runnerUp : null;
+        host = [host, session.activeEpoch === ledger.epoch() && session.activeHost, row.runnerUp].find(item => item && !fragment.failedHosts.has(item));
         const url = host && delivery.addressForHost(raw, host);
         return { original: raw, url: url || raw, changed: !!url && url !== raw, reason: 'fragment-retry' };
       }

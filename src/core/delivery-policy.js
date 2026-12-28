@@ -18,7 +18,8 @@ export const constants = Object.freeze({
   HISTORY_INPUT_MAX_ROWS: 64, HISTORY_HALF_LIFE_MS: 3 * 24 * 60 * 60 * 1000, HISTORY_FAILURE_MS: 60 * 60 * 1000,
   HISTORY_MAX_WEIGHT: 3, HISTORY_PLAYBACK_INTERVAL_MS: 60 * 1000,
   START_HISTORY_MAX_AGE_MS: 24 * 60 * 60 * 1000, START_HISTORY_MIN_WEIGHT: 1.5, START_RATE_FACTOR: 2,
-  EXPLORATION_SHARE: 1 / 5
+  EXPLORATION_SHARE: 1 / 5,
+  RETURN_REST_MS: 10000, RETURN_BUFFER_SECONDS: 20
 });
 export function decide(input) {
   const { kind = 'video', idleMs, rangeBytes, transferMs, loadedBytes, goodputBps, remainingMs,

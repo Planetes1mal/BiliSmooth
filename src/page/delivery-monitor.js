@@ -2,7 +2,7 @@ import { constants as C, decide, behindCount, countedStalls } from '../core/deli
 
 const playerEvents = ['waiting', 'stalled', 'playing', 'canplay', 'suspend', 'pause', 'seeking', 'seeked', 'emptied', 'ended', 'error'];
 
-export function createDeliveryMonitor({ root, document, now, wallNow, config, active, delivery, ledger, race, playbackEvidence, getPlayer, log }) {
+export function createDeliveryMonitor({ root, document, now, wallNow, config, active, delivery, ledger, race, returnPath, playbackEvidence, getPlayer, log }) {
   let watchedVideo = null;
   const every = (root.setInterval || globalThis.setInterval).bind(root);
   function playerContext() {
@@ -50,7 +50,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
       const key = ledger.fragmentKey(request.originalUrl, request.range), range = /^bytes=(\d+)-(\d+)$/.exec(request.range);
       if (!range) continue;
       const rangeBytes = Number(range[2]) - Number(range[1]) + 1, raced = row.raced.has(key);
-      if (request.bytes >= rangeBytes) continue;
+      if (request.bytes >= rangeBytes || returnPath().watch(request, key, rangeBytes)) continue;
       request.quiet = !raced && at - request.lastByteAt > C.DELIVERY_TICK_MS && rangeBytes >= C.STUCK_RANGE_MIN_BYTES;
       const rate = request.firstByteAt === null ? 0 : request.bytes * 8000 / Math.max(1, at - request.firstByteAt);
       const measured = ledger.measurementFor(session.cid, request.host), kind = request.representationKind;
