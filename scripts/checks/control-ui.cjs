@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '../..');
 const version = require('../../package.json').version;
 const origin = 'http://bilismooth-control.test';
 const PAGES = ['overview', 'routes', 'settings', 'logs'];
-const HOSTS = ['upos-sz-mirrorcosov', 'upos-sz-mirroraliov', 'upos-sz-mirrorhwov', 'upos-sz-mirrorali', 'upos-tf-all-hw', 'upos-sz-mirrorhw',
+const HOSTS = ['upos-sz-mirrorcosov', 'upos-sz-mirroraliov', 'upos-sz-mirrorali', 'upos-tf-all-hw', 'upos-sz-mirrorhw',
   'upos-sz-mirrorcos', 'upos-tf-all-tx', 'upos-sz-mirrorhwb'].map(name => name + '.bilivideo.com');
 
 function installStub({ version, hosts, scenario, config }) {

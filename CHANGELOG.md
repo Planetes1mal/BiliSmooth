@@ -50,6 +50,7 @@ BiliSmooth 4.0.0 recovers from slow or silent servers much sooner, starts videos
 
 ### Removed
 
+- The built-in server **Huawei overseas**, which no longer exists. If it was your fixed server, BiliSmooth goes back to **Automatic** ([#55](https://github.com/Planetes1mal/BiliSmooth/pull/55)).
 - The **When to replace** and **Include Akamai servers** settings, which are no longer needed ([#18](https://github.com/Planetes1mal/BiliSmooth/pull/18)).
 
 **Full changelog**: https://github.com/Planetes1mal/BiliSmooth/compare/v3.0.0...v4.0.0

@@ -1,10 +1,11 @@
 export const candidatePool = Object.freeze([
-  'upos-sz-mirrorcosov.bilivideo.com', 'upos-sz-mirroraliov.bilivideo.com', 'upos-sz-mirrorhwov.bilivideo.com',
+  'upos-sz-mirrorcosov.bilivideo.com', 'upos-sz-mirroraliov.bilivideo.com',
   'upos-sz-mirrorali.bilivideo.com', 'upos-tf-all-hw.bilivideo.com', 'upos-sz-mirrorhw.bilivideo.com',
   'upos-sz-mirrorcos.bilivideo.com', 'upos-tf-all-tx.bilivideo.com',
   'upos-sz-mirrorhwb.bilivideo.com'
 ]);
 export const fixedHosts = candidatePool;
+const retiredHost = 'upos-sz-mirrorhwov.bilivideo.com';
 export const customHostsMax = 8;
 export const accents = Object.freeze(['blue', 'teal', 'green', 'orange', 'pink', 'graphite']);
 export const floatingEntryTypes = Object.freeze(['icon', 'buffer', 'speed', 'combined']);
@@ -53,6 +54,7 @@ export function normalize(value) {
   const result = { ...defaults, ...valid, schemaVersion: SCHEMA_VERSION, candidatePool: [...candidatePool], customHosts: valid.customHosts || [], maxDepth: 20 };
   const fixedHost = cleanHost(value?.pcdnHost);
   if (value?.selection === 'fixed' && (/\.akamaized\.net$/.test(fixedHost) || uposHost.test(fixedHost) && sharedUpos(fixedHost))) result.selection = 'auto';
+  if (fixedHost === retiredHost && !result.customHosts.includes(retiredHost)) Object.assign(result, { selection: 'auto', pcdnHost: defaults.pcdnHost });
   if (value?.mode === 'off') result.enabled = false;
   return result;
 }
