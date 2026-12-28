@@ -72,7 +72,7 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const carries = sample => sample.bytes * 8000 >= requiredBps * C.STUCK_RATE_FACTOR * (sample.elapsedMs - sample.firstByteMs);
     const round = { cid: session.cid, key, row, record, raced: row.raced.has(key), stallsHandledAt: row.stallsHandledAt, completedHost: null, controller: new root.AbortController() }; measuredRace = round;
     log('race', { reason: 'started', id: request.id, host: currentHost });
-    race({ scope: root, now, fetch: nativeFetch, signal: round.controller.signal, range: { start, end }, targets,
+    race({ scope: root, now, fetch: nativeFetch, signal: round.controller.signal, range: { start, end }, targets, reuse: record.range === request.range,
       onWinner(sample) {
         if (measuredRace !== round) return;
         record.winner = sample.host; record.samples = [sample]; row.winner = { sample, carries: carries(sample) };
