@@ -175,6 +175,18 @@ test('a video that left a faster server tries it with one ordinary Range from a 
   }
 });
 
+test('after four switches a dead server is left for the address the player asks for', async () => {
+  const h = harness(); h.advance(3000, { frames: true }); let retry, serial = 0;
+  const next = raw => { const range = `bytes=${serial * 1048576}-${++serial * 1048576 - 1}`; return h.request(raw, range, () => { retry = h.request(raw, range); }); };
+  for (let i = 0; i < 4; i++) {
+    h.buffer(60); const xhr = next(media()); h.advance(3000, { frames: true }); xhr.progress(1048576); xhr.complete(1048576);
+    assert.equal(h.api.retry(), true); await h.flush(); h.advance(100, { frames: true }); await h.deliver(h.pending.at(-1)); await h.deliver(h.pending.at(-2)); h.advance(10000, { frames: true });
+  }
+  const dead = h.kernel.getState().session; assert.equal(dead.switchCount, 4); retry = null;
+  h.buffer(1); const hung = next(media(B)); assert.equal(new URL(hung.url).hostname, dead.activeHost); h.advance(1250, { move: false }); await h.flush();
+  assert.equal(h.pending.length, 8, 'no fifth switch'); assert.equal(new URL(retry.url).hostname, B); assert.equal(new URL(next(media(B)).url).hostname, B); h.close();
+});
+
 test('a stuck audio Range is compared and retried once on the winner without moving the video', async () => {
   for (const scenario of ['stuck audio', 'audio header', 'buffered audio']) {
     const h = harness({ initial: preparing }); h.buffer(scenario === 'buffered audio' ? 20 : 0); h.video.emit('loadedmetadata'); h.video.emit('seeking');

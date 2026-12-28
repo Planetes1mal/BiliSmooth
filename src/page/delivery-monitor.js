@@ -63,6 +63,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
           behind: behindCount(measured?.paces, evidence.rate) },
         now: wallNow(), failedAt: row.failures.filter(failure => failure.host === request.host).map(failure => failure.at) });
       if (trigger === 'stuck' && race.followWinner(request, key)) continue;
+      if (['stuck', 'errors'].includes(trigger)) race.leaveDeadHost(request, trigger);
       if (raced || kind === 'audio' && quietVideo(request.host)) continue;
       if (trigger && race.testRoutes({ request, trigger, stalled })) { row.raced.add(key); if (stalled) row.stallsHandledAt = wall; break; }
     }

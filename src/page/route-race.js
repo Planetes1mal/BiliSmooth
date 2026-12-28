@@ -117,5 +117,12 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     log('switch', { fromHost: request.host, toHost: host, scope: 'fragment', id: request.id, reason: 'stuck' });
     interceptor().syntheticTimeout(request.id); return true;
   }
-  return { testRoutes, followWinner, stop, stopIfOtherVideo, onFragmentComplete, racing: () => !!measuredRace, racingVideo: () => measuredRace?.cid ?? null };
+  function leaveDeadHost(request, trigger) {
+    const session = delivery.current();
+    if (ledger.retained(session.cid).switchCount < C.MAX_SWITCHES_PER_VIDEO || request.representationKind !== 'video'
+      || session.activeEpoch !== ledger.epoch() || session.activeHost !== request.host) return;
+    session.activeHost = null; log('route', { source: 'segment', reason: 'switch-limit', fromHost: request.host });
+    if (trigger === 'stuck') interceptor().syntheticTimeout(request.id);
+  }
+  return { testRoutes, followWinner, leaveDeadHost, stop, stopIfOtherVideo, onFragmentComplete, racing: () => !!measuredRace, racingVideo: () => measuredRace?.cid ?? null };
 }
