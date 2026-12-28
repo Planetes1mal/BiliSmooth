@@ -16,8 +16,8 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
     else if (['pause', 'seeking', 'ended', 'error'].includes(event.type) && !playbackEvidence()?.startupPending) race.stop();
   }
   function unwatch() { for (const name of playerEvents) watchedVideo?.removeEventListener(name, onPlayerEvent); }
-  function watchVideo() {
-    const player = getPlayer ? getPlayer() : document?.querySelector?.('video');
+  function watchVideo(fresh = true) {
+    const player = getPlayer ? getPlayer(fresh) : document?.querySelector?.('video');
     if (player === watchedVideo) return;
     unwatch(); ledger.clearMediaRequests(); race.stop(); watchedVideo = player || null;
     for (const name of playerEvents) watchedVideo?.addEventListener(name, onPlayerEvent, { passive: true });
@@ -26,7 +26,7 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
     if (document.hidden) { ledger.markHidden(); race.stop(); }
   }
   function evaluate() {
-    watchVideo();
+    watchVideo(false);
     if (!active() || config().selection !== 'auto' || !config().stallRecovery || document?.hidden || !watchedVideo || watchedVideo.ended || watchedVideo.error) return;
     const evidence = playbackEvidence(), session = delivery.current();
     if (!evidence || !session || !evidence.startupPending && (watchedVideo.paused || watchedVideo.seeking)) return;
