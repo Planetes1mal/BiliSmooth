@@ -76,6 +76,7 @@ export function createHistory({ now = Date.now, random = Math.random, initial } 
     return (recent(issued) ? best.meanBps >= issued.meanBps * C.RACE_SPEEDUP : withinDay(issued?.failedAt)) ? best.host : null;
   }
   return { load, recordRace, recordPlayback, recordFailure, challengers, startHost,
+    averageBps: host => rows.get(host)?.meanBps || 0,
     snapshot: () => ({ version: 1, rows: [...rows.values()].map(row => ({ ...row })) }), clear: () => { rows.clear(); played.clear(); } };
 }
 const feedback = Object.freeze({ createHistory });
