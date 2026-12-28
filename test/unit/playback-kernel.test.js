@@ -300,8 +300,8 @@ test('measured routing retains healthy fragments, bounds switching and preserves
         const winner = await compare(); routed(A, range(index + 10), '30080', winner); xhr.cancel();
       }
       await h.advance(80000); blocked('manual'); blocked('errors');
-      h.scope.__playinfo__ = manifest('42242147914'); open(url(A, '30080', '42242147914')); await h.advance(1000); await compare();
-      h.scope.__playinfo__ = manifest(); blocked('manual');
+      h.scope.__playinfo__ = manifest('42242147914'); h.video.emit('emptied'); open(url(A, '30080', '42242147914')); await h.advance(1000); await compare();
+      h.scope.__playinfo__ = manifest(); h.video.emit('emptied'); open(url()); await h.advance(1000); blocked('manual');
     } else if (scenario === 'healthy fragment') {
       const healthy = open(); await h.advance(20); healthy.progress(131072); healthy.complete(131072);
       const hanging = open(url(), range(1)); await h.advance(1000); const winner = await compare('stuck');

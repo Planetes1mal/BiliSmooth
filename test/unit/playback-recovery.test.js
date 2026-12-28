@@ -185,7 +185,7 @@ test('late old requests and race results cannot move a new network, player or vi
     const xhr = h.request(); h.advance(1000, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, cause);
     if (cause === 'network reset') h.api.resetNetwork();
     else if (cause === 'player replacement') { h.replacePlayer(sharedEmitter({ ...h.video, isConnected: true })); h.api.getState(); }
-    else h.scope.__playinfo__ = payload('42242147914');
+    else { h.scope.__playinfo__ = payload('42242147914'); h.video.emit('emptied'); }
     h.advance(250, { move: false }); await h.flush();
     assert.ok(h.pending.every(item => item.init.signal.aborted), cause);
     for (const item of h.pending) await h.deliver(item);
@@ -399,4 +399,46 @@ test('a player retry on an unlisted media host confirms the synthetic timeout wi
   h.advance(4000, { move: false }); await h.flush();
   const { events, enabled } = h.kernel.getState().session.syntheticTimeouts;
   assert.deepEqual(events.map(row => row.phase), ['triggered', 'retried']); assert.equal(events[1].retryId, null); assert.equal(enabled, true); h.close();
+});
+
+const next = '42242147914', card = '42253000001', first = 'bytes=0-1048575';
+const lasting = (cid, seconds) => ({ data: { ...payload(cid).data, timelength: seconds * 1000 } });
+const racedCids = h => h.pending.map(item => /(\d+)-1-/.exec(item.url)[1]);
+const playing = () => { const h = harness(); h.buffer(120); h.video.emit('playing'); h.advance(3000, { frames: true }); play(h, 0, 2); h.buffer(1); return h; };
+
+test('another video on the page never takes the playing video out of recovery, its race or its figures', async () => {
+  for (const [name, when, other] of [
+    ['manifest during the hang', 500, h => h.scope.JSON.parse(JSON.stringify(payload(card)))],
+    ['manifest and Ranges during the hang', 500, h => { h.scope.__playinfo__ = payload(card); h.request(media(B, card), first); h.request(audio(B, card), first); }],
+    ['manifest and Ranges during the race', 1200, h => { h.scope.__playinfo__ = payload(card); h.request(media(B, card), first); }]
+  ]) {
+    const h = playing(); let moved = 0; h.request(media(), 'bytes=8388608-9437183', () => { moved++; });
+    h.advance(when, { move: false }); other(h); h.advance(1250 - when, { move: false }); await h.flush();
+    assert.deepEqual(racedCids(h), ['42231991605', '42231991605'], name); await h.deliver(h.pending[0]);
+    const state = h.api.getState(); assert.equal(moved, 1, name); assert.equal(state.session.cid, '42231991605', name); assert.equal(state.requestedHost, A, name); h.close();
+  }
+  const h = playing(); h.buffer(120); h.scope.__playinfo__ = payload(card); const before = h.api.getState();
+  const preview = h.request(media(B, card), first); h.advance(300, { frames: true }); preview.progress(1048576); preview.complete(1048576);
+  const left = h.request(media(B, card), 'bytes=1048576-2097151'); h.advance(2500, { frames: true }); left.progress(65536); left.cancel();
+  const after = h.api.getState(); assert.equal(after.actualHost, A); assert.deepEqual(after.counters, before.counters); assert.ok(historyRows(h).every(row => !row.failedAt)); h.close();
+});
+
+test('the video the watched player really changes to takes over at once, its first Range included', async () => {
+  const change = { emptied: h => h.video.emit('emptied'), 'new element': h => h.replacePlayer(sharedEmitter({ ...h.video })) };
+  for (const [how, apply] of Object.entries(change)) for (const order of ['request after the change', 'request before the change', 'preloaded, then a request after the change', 'another card loads as well']) {
+    const h = playing(), name = `${how}, ${order}`; h.scope.__playinfo__ = payload(next); h.request(media(), 'bytes=8388608-9437183');
+    if (order.startsWith('preloaded')) { const early = h.request(media(A, next), first); h.advance(200, { frames: true }); early.progress(1048576); early.complete(1048576); }
+    if (order.startsWith('another')) { h.scope.__playinfo__ = payload(card); h.request(media(B, card), first); }
+    if (order === 'request before the change') h.request(media(A, next), 'bytes=1048576-2097151');
+    apply(h); h.buffer(0); if (order !== 'request before the change') h.request(media(A, next), 'bytes=1048576-2097151');
+    h.advance(1250, { move: false }); await h.flush();
+    assert.deepEqual(racedCids(h), [next, next], name); assert.equal(h.api.getState().session.cid, next, name); h.close();
+  }
+});
+
+test('a card that asks first after a change gives way to the video that lasts as long as the player says', async () => {
+  const h = playing(); h.scope.__playinfo__ = lasting(card, 95); h.scope.__playinfo__ = lasting(next, 240);
+  h.video.emit('emptied'); h.buffer(0); h.request(media(B, card), first); h.request(media(A, next), first); assert.equal(h.api.getState().session.cid, card);
+  h.video.duration = 239.6; h.advance(1250, { move: false }); await h.flush();
+  assert.deepEqual(racedCids(h), [next, next]); assert.equal(h.api.getState().session.cid, next); h.close();
 });

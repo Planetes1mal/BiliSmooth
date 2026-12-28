@@ -42,6 +42,7 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
         if (event.prepared !== event.original) catalog.collect(event.prepared);
         startup.mark('firstPlayinfoAt'); log('playinfo', { source: event.source }); return;
       case 'request': transfers.onRequest(event); return;
+      case 'request-adopted': transfers.onAdopted(event.id); return;
       case 'progress': case 'transfer': transfers.onTransfer(event); return;
       case 'switch': if (event.scope === 'video') transfers.noteSwitch(); break;
     }
@@ -49,7 +50,7 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
   }
   kernel = createKernel({ scope, config: sync.config(), onEvent: onKernel,
     getPlayer: fresh => { observer.bind(fresh); return observer.player(); },
-    classifyRequest: (originalUrl, url) => (catalog.request(originalUrl) || catalog.request(url))?.kind || 'unknown',
+    classifyRequest: (originalUrl, url) => (catalog.get(originalUrl) || catalog.get(url))?.kind || 'unknown',
     getPlaybackEvidence: () => observer.evidence() });
   function resetNetwork(reason = 'manual') {
     observer.refresh(); if (observer.availability() && reason === 'manual') return false;

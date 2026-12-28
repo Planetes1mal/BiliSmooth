@@ -12,21 +12,21 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
   }
   function onPlayerEvent(event) {
     log('player-event', { source: event.type, ...playerContext() });
-    if (event.type === 'emptied') { ledger.clearMediaRequests(); race.stop(); }
+    if (event.type === 'emptied') { race.stop(); ledger.newMedia(); }
     else if (['pause', 'seeking', 'ended', 'error'].includes(event.type) && !playbackEvidence()?.startupPending) race.stop();
   }
   function unwatch() { for (const name of playerEvents) watchedVideo?.removeEventListener(name, onPlayerEvent); }
   function watchVideo(fresh = true) {
     const player = getPlayer ? getPlayer(fresh) : document?.querySelector?.('video');
     if (player === watchedVideo) return;
-    unwatch(); ledger.clearMediaRequests(); race.stop(); watchedVideo = player || null;
+    unwatch(); race.stop(); watchedVideo = player || null; ledger.newMedia();
     for (const name of playerEvents) watchedVideo?.addEventListener(name, onPlayerEvent, { passive: true });
   }
   function onVisibilityChange() {
     if (document.hidden) { ledger.markHidden(); race.stop(); }
   }
   function evaluate() {
-    watchVideo(false);
+    watchVideo(false); ledger.confirmPlaying();
     if (!active() || config().selection !== 'auto' || !config().stallRecovery || document?.hidden || !watchedVideo || watchedVideo.ended || watchedVideo.error) return;
     const evidence = playbackEvidence(), session = delivery.current();
     if (!evidence || !session || !evidence.startupPending && (watchedVideo.paused || watchedVideo.seeking)) return;

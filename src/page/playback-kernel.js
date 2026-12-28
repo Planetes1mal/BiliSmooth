@@ -48,7 +48,7 @@ export function createKernel(options = {}) {
     playbackEvidence, requestGeneration, watchedVideo: () => monitor.watched(), watchVideo: () => monitor.watchVideo(),
     recordHostFailure: (host, at) => { if (history.recordFailure(host, at)) store.save(); },
     recordHostSpeed: sample => { if (active() && config.selection === 'auto' && history.recordPlayback(sample)) store.save(); },
-    onFragmentComplete: (key, host) => race.onFragmentComplete(key, host), afterChange: () => monitor.evaluate() });
+    onFragmentComplete: (key, host) => race.onFragmentComplete(key, host), onPlaying: () => race.stopIfOtherVideo(), afterChange: () => monitor.evaluate() });
   race = createRaceCoordinator({ root, document, now, wallNow, nativeFetch, config: () => config, active, delivery, ledger, history,
     saveHistory: store.save, log, interceptor: () => interceptor, watchedVideo: () => monitor.watched() });
   monitor = createDeliveryMonitor({ root, document, now, wallNow, config: () => config, active, delivery, ledger, race, playbackEvidence, getPlayer: options.getPlayer, log });

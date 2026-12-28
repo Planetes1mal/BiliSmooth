@@ -14,7 +14,7 @@ function identity(raw) {
 }
 export function create({ pool = settings.candidatePool } = {}) {
   const catalog = createCatalog(), policy = createPolicy(), sessions = new Map(), hosts = typeof pool === 'function' ? pool : () => pool;
-  let currentCid = null;
+  let latestCid = null, playingCid = null;
   function collect(payload) {
     for (const track of catalog.collect(payload)) {
       const file = identity(track.url);
@@ -26,23 +26,26 @@ export function create({ pool = settings.candidatePool } = {}) {
         if (!urls.has(address.host)) urls.set(address.host, raw);
       }
       if (!urls.size) continue;
-      let session = sessions.get(file.cid);
-      if (!session) { session = { cid: file.cid, requiredBps: 0, requestedVideo: null, representations: new Map() }; sessions.set(file.cid, session); }
-      session.representations.set(file.key, { ...file, id: track.id, kind: track.kind, bandwidth: track.bandwidth, height: track.height,
+      let row = sessions.get(file.cid);
+      if (!row) { row = { cid: file.cid, duration: 0, requiredBps: 0, requestedVideo: null, representations: new Map() }; sessions.set(file.cid, row); }
+      row.duration = track.duration;
+      row.representations.set(file.key, { ...file, id: track.id, kind: track.kind, bandwidth: track.bandwidth, height: track.height,
         codecs: track.codecs, codecId: track.codecId, nativeHost: policy.describe(track.url).host, urls });
-      currentCid = file.cid;
+      latestCid = file.cid;
     }
     return current();
   }
+  const cidOf = raw => identity(raw)?.cid ?? null, session = cid => sessions.get(cid) || null;
   function get(raw) { const file = identity(raw); return file ? sessions.get(file.cid)?.representations.get(file.key) || null : null; }
-  function current() { return sessions.get(currentCid) || null; }
+  const current = () => session(playingCid ?? latestCid);
+  function play(cid) { playingCid = cid; }
   function request(raw) {
     const representation = get(raw);
     if (!representation) return null;
-    currentCid = representation.cid;
+    latestCid = representation.cid;
     if (representation.kind === 'video') {
-      const session = current(); session.requestedVideo = representation.key; session.nativeHost = representation.nativeHost;
-      session.requiredBps = Math.max(session.requiredBps, representation.bandwidth);
+      const row = session(representation.cid); row.requestedVideo = representation.key; row.nativeHost = representation.nativeHost;
+      row.requiredBps = Math.max(row.requiredBps, representation.bandwidth);
     }
     return representation;
   }
@@ -59,12 +62,12 @@ export function create({ pool = settings.candidatePool } = {}) {
     return representation ? [...new Set([...representation.urls.keys(), ...hosts()])].filter(host => addressForHost(raw, host)) : [];
   }
   function snapshot() {
-    const session = current();
-    return session ? { cid: session.cid, requiredBps: session.requiredBps,
-      representations: [...session.representations.values()].map(rep => ({ id: rep.id, kind: rep.kind, bandwidth: rep.bandwidth, height: rep.height,
-        codecs: rep.codecs, codecId: rep.codecId, requested: rep.key === session.requestedVideo, issuedHosts: [...rep.urls.keys()] })) } : null;
+    const row = current();
+    return row ? { cid: row.cid, requiredBps: row.requiredBps,
+      representations: [...row.representations.values()].map(rep => ({ id: rep.id, kind: rep.kind, bandwidth: rep.bandwidth, height: rep.height,
+        codecs: rep.codecs, codecId: rep.codecId, requested: rep.key === row.requestedVideo, issuedHosts: [...rep.urls.keys()] })) } : null;
   }
-  return { collect, request, addressForHost, candidates, get, current, snapshot };
+  return { collect, request, addressForHost, candidates, get, cidOf, session, play, current, snapshot };
 }
 const deliverySession = Object.freeze({ create });
 export default deliverySession;

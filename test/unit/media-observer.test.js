@@ -154,11 +154,11 @@ test('complete video XHR samples expose conservative rates, first-byte timing an
   const initial = h.api.getDiagnostics().session.hosts[0];
   assert.equal(initial.goodputBps, 524288); assert.equal(initial.ttfbMedianMs, 100);
   assert.deepEqual(JSON.parse(JSON.stringify(initial.lastFragment)), { range: 'bytes=0-131071', firstByteMs: 100, elapsedMs: 2000, completedAt: 102000 });
-  const next = media(42242147914); h.scope.__playinfo__ = payload(next);
+  const next = media(42242147914); h.scope.__playinfo__ = payload(next); h.video.emit('emptied');
   const xhr = h.request(next); h.advance(500); xhr.progress(32768); h.advance(500); xhr.complete(65536);
   const current = h.api.getDiagnostics().session; assert.equal(current.hosts[0].goodputBps, null);
   assert.equal(current.cid, '42242147914'); assert.equal(current.hosts[0].ttfbMedianMs, 500);
-  h.request(raw); assert.equal(h.api.getDiagnostics().session.hosts[0].goodputBps, 524288);
+  h.video.emit('emptied'); h.request(raw); assert.equal(h.api.getDiagnostics().session.hosts[0].goodputBps, 524288);
   assert.doesNotMatch(JSON.stringify(h.api.getDiagnostics()), /PRIVATE|sign=|https?:/); h.close();
 
 });
