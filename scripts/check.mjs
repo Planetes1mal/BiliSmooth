@@ -14,6 +14,7 @@ const suites = {
   surface: { file: 'real-surface.cjs', summary: 'Real site, anonymous: floating control coexistence with the page' },
   xhr: { file: 'xhr-order.cjs', summary: 'Local server: native XHR event ordering through the request interceptor' },
   benchmark: { file: 'benchmark.cjs', summary: 'Real site, signed in: native vs baseline vs current build over a verified sample set' },
+  local: { file: 'local.mjs', summary: 'Every local-fixture suite, three at a time: recovery, lifecycle, control, ui, theme, viewport, xhr' },
   fixture: { file: 'media-fixture.cjs', summary: 'Generates the local VP8/Opus media fixture used by recovery' }
 };
 
