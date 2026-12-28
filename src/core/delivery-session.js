@@ -3,8 +3,13 @@ import { createPolicy, addressForHost as renderAddress } from './routing-policy.
 import settings from './settings.js';
 
 const upos = host => /^upos-[a-z0-9-]+\.bilivideo\.(?:com|cn|net)$/.test(host);
+function fileName(raw) {
+  let end = raw.length;
+  for (const mark of '?#') { const at = raw.indexOf(mark); if (at >= 0 && at < end) end = at; }
+  return raw.slice(raw.lastIndexOf('/', end - 1) + 1, end);
+}
 function identity(raw) {
-  const key = raw.split(/[?#]/)[0].split('/').at(-1), match = /^(\d+)[-_].*\.(?:m4s|mp4|flv)$/i.exec(key);
+  const key = fileName(raw), match = /^(\d+)[-_].*\.(?:m4s|mp4|flv)$/i.exec(key);
   return match ? { cid: match[1], key } : null;
 }
 export function create({ pool = settings.candidatePool } = {}) {
