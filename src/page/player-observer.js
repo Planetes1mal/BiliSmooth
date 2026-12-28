@@ -46,7 +46,7 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
       const rect = video.getBoundingClientRect?.(), area = rect ? rect.width * rect.height : video.videoWidth * video.videoHeight;
       return (video.closest?.('.bpx-player-container,.bilibili-player,#bilibili-player') ? 1e10 : 0) + (area > 0 ? 1e8 : 0) + (!video.paused ? 1e7 : 0) + (area || 0);
     };
-    return [...document.querySelectorAll('video')].sort((a, b) => weight(b) - weight(a))[0] || null;
+    return [...document.getElementsByTagName('video')].sort((a, b) => weight(b) - weight(a))[0] || null;
   }
   function newGeneration(reason) {
     mediaGeneration++; speed.reset(); startup.reset(reason, mediaGeneration);

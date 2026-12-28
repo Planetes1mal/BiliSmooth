@@ -32,7 +32,7 @@ function load() {
     response.clone = () => { throw new Error('integration must not clone the media body'); };
     return response;
   };
-  const document = emitter({ readyState: 'complete', hidden: false, querySelector: () => null, querySelectorAll: () => [] });
+  const document = emitter({ readyState: 'complete', hidden: false, querySelector: () => null, getElementsByTagName: () => [] });
   const scope = emitter({ URL, Request, Response, Headers, AbortController, DOMException, Date: LocalDate,
     JSON: { parse: JSON.parse, stringify: JSON.stringify }, performance: { now: () => 1000 },
     Intl: { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: 'America/New_York' }) }) },
