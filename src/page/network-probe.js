@@ -16,7 +16,7 @@ export async function race(options) {
     try {
       if (signal.aborted) abort();
       const response = await wait(Reflect.apply(fetch, scope, [target.url, { method: 'GET', mode: 'cors',
-        credentials: 'omit', cache: 'reload', headers: { Range: range }, signal: controller.signal }]));
+        credentials: 'omit', cache: options.reuse ? 'reload' : 'no-store', headers: { Range: range }, signal: controller.signal }]));
       status = response.status;
       if (status !== 206) { error = 'http'; controller.abort(); }
       else {

@@ -90,19 +90,22 @@ function serveRange(req, res) {
     });
     const comparison = await open(); await comparison.addScriptTag({ content: probe });
     report.comparedBytes = await comparison.evaluate(async url => {
-      const race = onWinner => BiliSmoothProbe.race({ scope: window, now: () => performance.now(), fetch, signal: new AbortController().signal,
-        range: { start: 0, end: 1048575 }, targets: [{ host: 'local', url }], onWinner });
-      let retry;
-      await race(() => { retry = new Promise(resolve => {
-        const xhr = new XMLHttpRequest(); xhr.open('GET', url); xhr.responseType = 'arraybuffer'; xhr.setRequestHeader('Range', 'bytes=0-1048575');
-        xhr.onload = () => { const bytes = new Uint8Array(xhr.response); resolve({ status: xhr.status, length: bytes.length, same: bytes.every((value, index) => value === index * 2654435761 >>> 24) }); }; xhr.send();
-      }); });
-      const result = await retry; await race(() => {}); return result;
+      const race = (length, reuse, onWinner) => BiliSmoothProbe.race({ scope: window, now: () => performance.now(), fetch, signal: new AbortController().signal,
+        range: { start: 0, end: length - 1 }, targets: [{ host: 'local', url }], reuse, onWinner });
+      const retry = length => new Promise(resolve => {
+        const xhr = new XMLHttpRequest(); xhr.open('GET', url); xhr.responseType = 'arraybuffer'; xhr.setRequestHeader('Range', `bytes=0-${length - 1}`);
+        xhr.onload = () => { const bytes = new Uint8Array(xhr.response); resolve(xhr.status === 206 && bytes.length === length && bytes.every((value, index) => value === index * 2654435761 >>> 24)); }; xhr.send();
+      });
+      const bodies = []; let answer;
+      await race(1048576, false, () => { answer = retry(1048576); }); bodies.push(await answer);
+      await race(524288, true, () => { answer = retry(524288); }); bodies.push(await answer);
+      await race(524288, true, () => {}); return { bodies };
     }, `http://localhost:${server.address().port}/media`);
     report.comparedBytes.ranges = ranges;
-    report.checks.push({ name: 'a player Range on the winner downloads only what the comparison did not', passed: ranges[0] === 'bytes=0-786431' && ranges[1] === 'bytes=786432-1048575', ranges });
-    report.checks.push({ name: 'the joined body is the original file', passed: report.comparedBytes.status === 206 && report.comparedBytes.length === media.length && report.comparedBytes.same });
-    report.checks.push({ name: 'a comparison always reaches the server', passed: ranges[2] === 'bytes=0-786431' && ranges.length === 3 });
+    report.checks.push({ name: 'a longer player Range on the winner is one plain download', passed: ranges[0] === 'bytes=0-786431' && ranges[1] === 'bytes=0-1048575', ranges });
+    report.checks.push({ name: 'a Range the comparison covered whole is not downloaded again', passed: ranges[2] === 'bytes=0-524287' && ranges.length === 4 });
+    report.checks.push({ name: 'a comparison always reaches the server', passed: ranges[3] === 'bytes=0-524287' });
+    report.checks.push({ name: 'both bodies are the original file', passed: report.comparedBytes.bodies.length === 2 && report.comparedBytes.bodies.every(Boolean) });
     for (const [name, passed] of Object.entries(report.compatibility)) report.checks.push({ name: 'native constructor: ' + name, passed });
     for (const row of report.phases) {
       const initial = row.events.filter(event => event.request === 1 || event.who === 'consumer');

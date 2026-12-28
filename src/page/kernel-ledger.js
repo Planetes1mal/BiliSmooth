@@ -30,15 +30,9 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
     row.failures.push({ host, at });
     recordHostFailure(host, at);
   }
-  const bounds = range => /^bytes=(\d+)-(\d+)$/.exec(range)?.slice(1).map(Number);
   function fromCache(request, firstByteMs) {
-    if (request.representationKind !== 'video') return false;
-    if (firstByteMs !== null && firstByteMs < C.CACHED_FIRST_BYTE_MS) return true;
-    const asked = bounds(request.range);
-    return !!asked && retained(request.cid).races.some(race => {
-      const [start, end] = bounds(race.range);
-      return race.track === 'video' && race.contenders.includes(request.host) && start <= asked[1] && end >= asked[0];
-    });
+    return request.representationKind === 'video' && (firstByteMs !== null && firstByteMs < C.CACHED_FIRST_BYTE_MS
+      || retained(request.cid).races.some(race => race.range === request.range && race.contenders.includes(request.host)));
   }
   function clearMediaRequests() { mediaRequests.clear(); recentFragments.clear(); }
   const playing = request => request.fileCid === null || request.fileCid === playingCid;
