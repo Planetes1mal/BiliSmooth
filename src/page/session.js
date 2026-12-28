@@ -42,20 +42,21 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
         if (event.prepared !== event.original) catalog.collect(event.prepared);
         startup.mark('firstPlayinfoAt'); log('playinfo', { source: event.source }); return;
       case 'request': transfers.onRequest(event); return;
+      case 'request-adopted': transfers.onAdopted(event.id); return;
       case 'progress': case 'transfer': transfers.onTransfer(event); return;
       case 'switch': if (event.scope === 'video') transfers.noteSwitch(); break;
     }
     log(event.type, event); notify();
   }
   kernel = createKernel({ scope, config: sync.config(), onEvent: onKernel,
-    getPlayer: () => { observer.bind(); return observer.player(); },
-    classifyRequest: (originalUrl, url) => (catalog.request(originalUrl) || catalog.request(url))?.kind || 'unknown',
+    getPlayer: fresh => { observer.bind(fresh); return observer.player(); },
+    classifyRequest: (originalUrl, url) => (catalog.get(originalUrl) || catalog.get(url))?.kind || 'unknown',
     getPlaybackEvidence: () => observer.evidence() });
   function resetNetwork(reason = 'manual') {
     observer.refresh(); if (observer.availability() && reason === 'manual') return false;
     networkTransport = connectionType();
     networkEpoch++; speed.reset();
-    kernel.resetNetwork(); log('network-reset', { reason }); notify(); return true;
+    kernel.resetNetwork({ keepHistory: !['manual', 'clear-data'].includes(reason) }); log('network-reset', { reason }); notify(); return true;
   }
   function clearData() {
     episodes.end('clear-data', transfers.hosts().actualHost); sync.save(settings.defaults); resetNetwork('clear-data');
@@ -90,7 +91,7 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
   scope.addEventListener('pagehide', () => { observer.suspend(); scope.clearInterval(timer); });
   scope.addEventListener('pageshow', event => { if (event.persisted) { timer = scope.setInterval(tick, 1000); observer.resume(); } });
   function boot() { observer.refresh(); scope.clearInterval(timer); timer = scope.setInterval(tick, 1000); scope.postMessage({ __bilismoothConfig: 'ready' }, scope.location.origin); }
-  scope.postMessage({ __bilismoothConfig: 'ready' }, scope.location.origin);
+  void Promise.resolve().then(() => scope.postMessage({ __bilismoothConfig: 'ready' }, scope.location.origin));
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
   return runtime;
 }

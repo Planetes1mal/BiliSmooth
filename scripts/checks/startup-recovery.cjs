@@ -1,10 +1,10 @@
 'use strict';
-const fs = require('node:fs/promises'), path = require('node:path'), https = require('node:https');
+const { existsSync } = require('node:fs'), fs = require('node:fs/promises'), path = require('node:path'), https = require('node:https');
 const crypto = require('node:crypto'), { execFileSync } = require('node:child_process');
-const python = process.env.BILISMOOTH_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const { chromium } = require('playwright');
 const { createEvidenceOutput, assertBuildMatches } = require('../lib/evidence.cjs');
 const local = require('../lib/local.cjs');
+const python = process.env.BILISMOOTH_PYTHON || [path.join(local.tools, 'python/bin/python')].find(existsSync) || (process.platform === 'win32' ? 'python' : 'python3');
 const root = path.resolve(__dirname, '../..'), expectedVersion = require(path.join(root, 'package.json')).version;
 const A = 'upos-sz-mirroraliov.bilivideo.com', B = 'upos-sz-mirrorcosov.bilivideo.com';
 const pageUrl = 'https://www.bilibili.com/video/BVstartupfixture';
@@ -105,7 +105,7 @@ async function run(adaptive, directory, server, metadata, video, clusterOffset, 
     page.on('requestfailed', request => run.networkErrors.push({ host: new URL(request.url()).hostname, error: request.failure()?.errorText }));
     await page.goto(pageUrl);
     if (adaptive) {
-      await page.evaluate(B => localStorage.setItem('bilismooth.delivery-history.v1.America/New_York|en-US', JSON.stringify({ version: 1,
+      await page.evaluate(B => localStorage.setItem('bilismooth.delivery-history.v2.America/New_York|en-US', JSON.stringify({ version: 1,
         rows: BiliSmoothSettings.candidatePool.map(host => ({ host, meanBps: host === B ? 1000000 : null, weight: host === B ? 1 : 0,
           measuredAt: host === B ? Date.now() : 0, failedAt: host === B ? 0 : Date.now() })) })), B);
       await page.reload();

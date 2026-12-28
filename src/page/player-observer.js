@@ -1,6 +1,6 @@
 import { create as createFrameMonitor } from './frame-monitor.js';
 
-const HEALTHY_FRAME_SAMPLE_MS = 250;
+const HEALTHY_FRAME_SAMPLE_MS = 250, PLAYER_CHOICE_MS = 1000;
 const playerEvents = ['waiting', 'stalled', 'play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'loadedmetadata', 'loadeddata', 'ratechange', 'emptied', 'error'];
 
 export function createPlayerObserver({ scope, document, now, wallNow, catalog, startup, episodes, speed, meta, transfers, log, notify }) {
@@ -8,7 +8,7 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
   let player = null, listeners = [], frameCallback = null, frameTimer = null, waiting = false, suspended = false;
   let lastPosition = null, lastMovedAt = now(), graceUntil = 0, mediaGeneration = 0;
   let current = { present: false, playback: 'idle', frameHealth: { state: 'unknown' } }, availability = null;
-  let sampledAt = null, observedAt = 0;
+  let sampledAt = null, observedAt = 0, videoCount = 0, chosenAt = -Infinity;
 
   const hostsOf = () => transfers.hosts().actualHost;
   function bufferSeconds() {
@@ -70,7 +70,10 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
     if (name === 'emptied') newGeneration('emptied');
     refresh(); observeEpisode(); notify();
   }
-  function bind() {
+  function bind(fresh = true) {
+    const count = document.getElementsByTagName('video').length, time = now();
+    if (!fresh && player?.isConnected && count === videoCount && time - chosenAt < PLAYER_CHOICE_MS) return;
+    videoCount = count; chosenAt = time;
     const next = choosePlayer(); if (next === player) return;
     unbind(); if (player) { episodes.end('player-change', hostsOf()); newGeneration('player-change'); }
     player = next; waiting = false; lastPosition = player?.currentTime ?? null; lastMovedAt = now();
@@ -126,7 +129,7 @@ export function createPlayerObserver({ scope, document, now, wallNow, catalog, s
   function suspend() { suspended = true; speed.reset(); episodes.end('pagehide', hostsOf()); unbind(); }
   function resume() { suspended = false; player = null; refresh(); }
   function evidence() {
-    bind();
+    bind(false);
     const stalls = [...episodes.episodes().slice(-12), episodes.active()].filter(Boolean)
       .map(episode => ({ at: episode.startedAt, kind: episode.kind, buffer: episode.buffer ?? null, host: episode.fromHost || null }));
     return { player, sampledAt, buffer: bufferSeconds(),

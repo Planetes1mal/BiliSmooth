@@ -69,7 +69,7 @@ test('The catalog keeps signatures only in memory and exposes no preparation or 
   catalog.collect({ dash: { video: [video(1)] } }); catalog.request(url(1)); assert.ok(catalog.get(url(1)).url.includes('PRIVATE_1')); assert.ok(!catalog.get(url(1)).resourceId.includes('PRIVATE'));
 });
 
-test('delivery sessions retain native signatures, derive only UPOS mirrors and remember requested video demand', () => {
+test('delivery sessions retain native signatures, derive only UPOS mirrors and report the last requested video bitrate', () => {
   const cosov = 'upos-sz-mirrorcosov.bilivideo.com', akamai = 'upos-hz-mirrorakam.akamaized.net', mirror = 'upos-tf-all-hw.bilivideo.com';
   const issued = (host, file, sign) => `https://${host}/upgcxcode/05/91/${file}?os=${host === akamai ? 'akam' : 'cosovbv'}&sign=${sign}%2Bprivate`;
   const rows = [[7, 'avc1.640033', 30064, 4000000, cosov], [12, 'hev1.2.4.L153', 30080, 8000000, cosov], [13, 'av01.0.12M.10', 30120, 9000000, akamai]];
@@ -88,10 +88,10 @@ test('delivery sessions retain native signatures, derive only UPOS mirrors and r
     assert.equal(delivery.addressForHost(item.baseUrl, mirror), derived); assert.equal(delivery.get(derived), rep);
     assert.equal(delivery.addressForHost(item.baseUrl, 'upos-sz-mirrorakam.akamaized.net'), null);
   }
-  delivery.request(videos[0].baseUrl); delivery.request(audio.baseUrl); assert.equal(delivery.snapshot().requiredBps, 9000000);
+  delivery.request(videos[0].baseUrl); delivery.request(audio.baseUrl); assert.equal(delivery.snapshot().requiredBps, 4000000);
   const refreshed = structuredClone(payload); refreshed.data.dash.video[2].backupUrl[0] += '&deadline=456';
   delivery.collect(refreshed); assert.equal(delivery.addressForHost(videos[2].baseUrl, cosov), refreshed.data.dash.video[2].backupUrl[0]);
-  assert.equal(delivery.snapshot().requiredBps, 9000000); assert.equal(JSON.stringify(payload), before);
+  assert.equal(delivery.snapshot().requiredBps, 4000000); assert.equal(JSON.stringify(payload), before);
   assert.doesNotMatch(JSON.stringify(delivery.snapshot()), /https?:|private|sign=|deadline=/);
   const onlyAkamai = Delivery.create(); onlyAkamai.collect({ dash: { video: [{ ...videos[2], backupUrl: [] }] } });
   assert.equal(onlyAkamai.addressForHost(videos[2].baseUrl, mirror), null, 'Akamai signatures never seed mirror addresses');
@@ -154,11 +154,11 @@ test('complete video XHR samples expose conservative rates, first-byte timing an
   const initial = h.api.getDiagnostics().session.hosts[0];
   assert.equal(initial.goodputBps, 524288); assert.equal(initial.ttfbMedianMs, 100);
   assert.deepEqual(JSON.parse(JSON.stringify(initial.lastFragment)), { range: 'bytes=0-131071', firstByteMs: 100, elapsedMs: 2000, completedAt: 102000 });
-  const next = media(42242147914); h.scope.__playinfo__ = payload(next);
+  const next = media(42242147914); h.scope.__playinfo__ = payload(next); h.video.emit('emptied');
   const xhr = h.request(next); h.advance(500); xhr.progress(32768); h.advance(500); xhr.complete(65536);
   const current = h.api.getDiagnostics().session; assert.equal(current.hosts[0].goodputBps, null);
   assert.equal(current.cid, '42242147914'); assert.equal(current.hosts[0].ttfbMedianMs, 500);
-  h.request(raw); assert.equal(h.api.getDiagnostics().session.hosts[0].goodputBps, 524288);
+  h.video.emit('emptied'); h.request(raw); assert.equal(h.api.getDiagnostics().session.hosts[0].goodputBps, 524288);
   assert.doesNotMatch(JSON.stringify(h.api.getDiagnostics()), /PRIVATE|sign=|https?:/); h.close();
 
 });
@@ -166,17 +166,17 @@ test('complete video XHR samples expose conservative rates, first-byte timing an
 test('COSOV hanging, slow and repeated-timeout shapes trigger only their measured decisions', () => {
   const first = 1791477720540, second = 1791477736124, bytes = 2980583, elapsedMs = 10195.7;
   const goodputBps = bytes * 8000 / elapsedMs;
-  const base = { requestAgeMs: 0, firstByteMs: 43.1, rangeBytes: 5874782, transferMs: 0, loadedBytes: 0,
+  const base = { idleMs: 0, rangeBytes: 5874782, transferMs: 0, loadedBytes: 0,
     goodputBps: null, remainingMs: null, bufferWallSeconds: 31.112,
     recent: { bytes: 0, elapsedMs: 0, goodputBps: null }, requiredBps: 10133022, now: second, failedAt: [] };
   const slow = { bytes, elapsedMs, goodputBps };
-  const delayed = { ...base, loadedBytes: bytes, transferMs: elapsedMs - base.firstByteMs, goodputBps,
+  const delayed = { ...base, loadedBytes: bytes, transferMs: elapsedMs - 43.1, goodputBps,
     remainingMs: (5874782 - bytes) * 8000 / goodputBps, bufferWallSeconds: 0.480092 };
   const rows = [
-    ['first-play D media-5 hangs without bytes', decide, [{ ...base, requestAgeMs: 2070, firstByteMs: null, bufferWallSeconds: 0 }], 'stuck'],
-    ['the later zero-byte wait has buffered playback', decide, [{ ...base, requestAgeMs: 2050, firstByteMs: null, bufferWallSeconds: 9 }], null],
-    ['do not trigger the first-byte rule before one second', decide, [{ ...base, requestAgeMs: 999, firstByteMs: null, bufferWallSeconds: 0 }], null],
-    ['small COSOV initialization ranges cannot trigger stuck', decide, [{ ...base, requestAgeMs: 2070, firstByteMs: null, rangeBytes: 4503, bufferWallSeconds: 0 }], null],
+    ['first-play D media-5 hangs without bytes', decide, [{ ...base, idleMs: 2070, bufferWallSeconds: 0 }], 'stuck'],
+    ['the later zero-byte wait has buffered playback', decide, [{ ...base, idleMs: 2050, bufferWallSeconds: 9 }], null],
+    ['do not trigger the first-byte rule before one second', decide, [{ ...base, idleMs: 999, bufferWallSeconds: 0 }], null],
+    ['small COSOV initialization ranges cannot trigger stuck', decide, [{ ...base, idleMs: 2070, rangeBytes: 4503, bufferWallSeconds: 0 }], null],
     ['partial slow timeout exhausts the measured time window', decide, [{ ...base, recent: slow, bufferWallSeconds: 0 }], 'shortfall'],
     ['the same slow transfer with enough buffer is retained', decide, [{ ...base, recent: slow, bufferWallSeconds: 30 }], null],
     ['predicted remainder cannot beat the observed low buffer', decide, [delayed], 'stuck'],
@@ -186,7 +186,7 @@ test('COSOV hanging, slow and repeated-timeout shapes trigger only their measure
     ['remaining transfers within one second keep the current host', decide, [{ ...delayed, remainingMs: 1000 }], null],
     ['a current rate meeting the approved margin is retained', decide, [{ ...delayed, goodputBps: base.requiredBps * 1.3 }], null],
     ['two recorded timeouts occur within thirty seconds', decide, [{ ...base, failedAt: [first, second] }], 'errors'],
-    ['a recorded 64 KiB audio segment without bytes is stuck', decide, [{ ...base, kind: 'audio', requestAgeMs: 2070, firstByteMs: null, rangeBytes: 65480, bufferWallSeconds: 0 }], 'stuck'],
+    ['a recorded 64 KiB audio segment without bytes is stuck', decide, [{ ...base, kind: 'audio', idleMs: 2070, rangeBytes: 65480, bufferWallSeconds: 0 }], 'stuck'],
     ['audio cannot trigger shortfall or error counts', decide, [{ ...base, kind: 'audio', recent: slow, bufferWallSeconds: 0, failedAt: [first, second] }], null],
     ['the first recorded timeout has left the error window', decide, [{ ...base, now: first + 30001, failedAt: [first, second] }], null],
     ['HW completion beats COSOV estimate for the same retry bytes', beatsCurrent, [2962.9, 5874782 * 8000 / goodputBps], true],

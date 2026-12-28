@@ -67,15 +67,15 @@ test('measured requests retry safely, disable unconfirmed synthetic timeouts and
       const retry = h.request(media(B), 'bytes=0-1048575', () => { third = h.request(media(B)); });
       if (scenario === 'player retry completed before the winner') {
         h.advance(100, { move: false }); retry.progress(1048576); retry.complete(1048576);
-        h.advance(100, { move: false }); await h.deliver(h.pending[0]);
+        h.advance(100, { move: false }); await h.deliver(h.pending.find(item => new URL(item.url).hostname !== B));
         const session = h.kernel.getState().session;
         assert.equal(session.lastRace.verdict, 'current-fastest'); assert.equal(session.switchCount, 0);
         assert.equal(new URL(h.request(media(B), 'bytes=1048576-2097151').url).hostname, B);
         h.close(); continue;
       }
-      h.advance(200, { move: false }); await h.deliver(h.pending[0]);
+      const other = h.pending.find(item => new URL(item.url).hostname !== B); h.advance(200, { move: false }); await h.deliver(other);
       assert.ok(third, 'the in-flight retry of the raced Range is moved to the winner');
-      assert.equal(new URL(third.url).hostname, new URL(h.pending[0].url).hostname);
+      assert.equal(new URL(third.url).hostname, new URL(other.url).hostname);
       h.close(); continue;
     }
     let retry, delivered = 0;
@@ -104,6 +104,93 @@ test('measured requests retry safely, disable unconfirmed synthetic timeouts and
   }
 });
 
+test('a body that falls silent late is moved after a second, one that comes back or only started late is kept', async () => {
+  const whole = 1048576, most = Math.floor(whole * 0.9);
+  for (const scenario of ['stays silent', 'comes back', 'late first byte']) {
+    const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+    let retry; const xhr = h.request(media(), undefined, () => { retry = h.request(); });
+    h.advance(scenario === 'late first byte' ? 900 : 100, { move: false }); xhr.progress(scenario === 'late first byte' ? 131072 : most);
+    if (scenario === 'late first byte') { h.advance(100, { move: false }); xhr.progress(786432); h.advance(100, { move: false }); assert.equal(h.pending.length, 0, scenario); h.close(); continue; }
+    h.advance(900, { move: false }); assert.equal(h.pending.length, 0, scenario + ': not before a second of silence');
+    h.advance(250, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, scenario);
+    h.advance(300, { move: false }); if (scenario === 'comes back') xhr.progress(whole - 1000);
+    await h.deliver(h.pending[0]);
+    assert.equal(!!retry, scenario === 'stays silent', scenario);
+    assert.equal(h.kernel.getState().session.lastRace.verdict, retry ? 'switched' : 'current-fastest', scenario); h.close();
+  }
+});
+
+test('a win over a silent server moves the whole video only to a server fast enough for it, or when the silent one fails again', async () => {
+  for (const [bodyMs, repeated, scope] of [[300, false, 'video'], [1500, false, 'fragment'], [1500, true, 'video'], [3900, false, null]]) {
+    const h = harness({ initial: preparing }), name = `${bodyMs} ms, repeated ${repeated}`; h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+    if (repeated) h.request(media(), 'bytes=1048576-2097151').expire();
+    let retry; h.request(media(), undefined, () => { retry = h.request(); }); h.advance(1000, { move: false }); await h.flush();
+    let rest; const parts = [Promise.resolve({ done: false, value: new Uint8Array(1) }), new Promise(resolve => { rest = () => resolve({ done: false, value: new Uint8Array(786431) }); })];
+    const other = h.pending.find(item => new URL(item.url).hostname !== B), winner = new URL(other.url).hostname; assert.equal(new URL(h.pending[0].url).hostname, B, 'the issued backup is compared too');
+    other.resolve({ status: 206, body: { getReader: () => ({ read: () => parts.shift() }) } }); await h.flush();
+    h.advance(bodyMs, { move: false }); rest(); await h.flush();
+    if (!scope) {
+      assert.equal(retry, undefined, 'a slow server is no better than waiting a little longer'); h.advance(500, { move: false });
+      assert.equal(new URL(retry.url).hostname, winner, 'the Range moves once it has been silent for as long as the slow server needs'); h.close(); continue;
+    }
+    const { session } = h.kernel.getState();
+    assert.equal(session.switches[0].scope, scope, name); assert.equal(new URL(retry.url).hostname, winner, name);
+    assert.equal(new URL(h.request(media(B), 'bytes=2097152-3145727').url).hostname, scope === 'video' ? winner : B, name + ': otherwise the address the player asks for'); h.close();
+  }
+});
+
+test('a comparison without a working answer leaves the Range open for the next one', async () => {
+  const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+  h.request(media(), undefined, () => {}); h.advance(1000, { move: false }); await h.flush(); h.pending[0].resolve({ status: 403 }); h.pending[1].resolve({ status: 403 }); await h.flush();
+  assert.equal(h.kernel.getState().session.lastRace.verdict, 'no-completion');
+  h.advance(9750, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, 'the gap holds'); h.advance(500, { move: false }); await h.flush();
+  assert.equal(h.pending.length, 4); assert.ok(h.pending.slice(2).every(item => !h.pending.slice(0, 2).some(first => first.url === item.url)), 'other servers are compared'); h.close();
+});
+
+test('a request just sent is judged by what its host measured, not as a silent one', async () => {
+  const h = harness(); h.advance(3000, { frames: true }); h.buffer(20);
+  for (let i = 0; i < 4; i++) { const xhr = h.request(media(), `bytes=${i * 1048576}-${(i + 1) * 1048576 - 1}`); h.advance(1000, { frames: true }); xhr.progress(1048576); xhr.complete(1048576); h.buffer(20); }
+  h.request(media(), 'bytes=4194304-5242879'); assert.equal(h.kernel.getState().session.lastRace.trigger, 'shortfall');
+  h.advance(740, { frames: true }); await h.deliver(h.pending[0]);
+  assert.equal(h.kernel.getState().session.lastRace.verdict, 'below-margin', '750 ms for a sample is no gain over 750 ms measured'); h.close();
+});
+
+test('a video that left a faster server tries it with one ordinary Range from a full buffer and follows it only when it is fast again', async () => {
+  for (const scenario of ['fast again', 'still silent', 'slower now', 'from the cache', 'low buffer']) {
+    const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking'); let at = 0, retry;
+    const next = (buffer = 40) => { h.buffer(buffer); const range = `bytes=${at * 1048576}-${++at * 1048576 - 1}`; return h.request(media(), range, () => { retry = h.request(media(), range); }); };
+    const finish = (xhr, ms) => { h.advance(ms, { move: false }); xhr.progress(1048576); xhr.complete(1048576); return new URL(xhr.url).hostname; };
+    next(0); h.advance(1000, { move: false }); await h.flush(); h.advance(200, { move: false }); await h.deliver(h.pending[0]); await h.deliver(h.pending[1]); finish(retry, 500);
+    for (let i = 0; i < 4; i++) assert.equal(finish(next(), 1000), B, 'the silent server rests');
+    h.advance(6000, { move: false }); const trial = next(scenario === 'low buffer' ? 15 : 40), races = h.pending.length;
+    assert.equal(new URL(trial.url).hostname, scenario === 'low buffer' ? B : A, scenario);
+    if (scenario === 'low buffer') {
+      assert.equal(races, 4, 'the slower server falls short'); assert.ok(h.pending.slice(2).some(item => new URL(item.url).hostname === A), 'with little buffer the faster server joins the next comparison'); h.close(); continue;
+    }
+    if (scenario === 'from the cache') {
+      finish(trial, 5); assert.equal(new URL(next().url).hostname, A, 'the next Range tries the server again');
+      assert.equal(h.kernel.getState().session.switchCount, 1, 'a Range from the cache says nothing about its server'); h.close(); continue;
+    }
+    if (scenario === 'still silent') { retry = null; h.advance(1250, { move: false }); assert.equal(new URL(retry.url).hostname, B, 'the Range goes back after a second of silence'); finish(retry, 500); }
+    else finish(trial, scenario === 'fast again' ? 300 : 900);
+    assert.equal(finish(next(), 500), scenario === 'fast again' ? A : B, scenario); h.advance(9000, { move: false });
+    assert.equal(finish(next(), 500), scenario === 'fast again' ? A : B, scenario + ', ten seconds later'); assert.equal(h.pending.length, races, 'no comparison');
+    assert.equal(h.kernel.getState().session.switchCount, scenario === 'fast again' ? 2 : 1); h.close();
+  }
+});
+
+test('after four switches a dead server is left for the address the player asks for', async () => {
+  const h = harness(); h.advance(3000, { frames: true }); let retry, serial = 0;
+  const next = raw => { const range = `bytes=${serial * 1048576}-${++serial * 1048576 - 1}`; return h.request(raw, range, () => { retry = h.request(raw, range); }); };
+  for (let i = 0; i < 4; i++) {
+    h.buffer(60); const xhr = next(media()); h.advance(3000, { frames: true }); xhr.progress(1048576); xhr.complete(1048576);
+    assert.equal(h.api.retry(), true); await h.flush(); h.advance(100, { frames: true }); await h.deliver(h.pending.at(-1)); await h.deliver(h.pending.at(-2)); h.advance(10000, { frames: true });
+  }
+  const dead = h.kernel.getState().session; assert.equal(dead.switchCount, 4); retry = null;
+  h.buffer(1); const hung = next(media(B)); assert.equal(new URL(hung.url).hostname, dead.activeHost); h.advance(1250, { move: false }); await h.flush();
+  assert.equal(h.pending.length, 8, 'no fifth switch'); assert.equal(new URL(retry.url).hostname, B); assert.equal(new URL(next(media(B)).url).hostname, B); h.close();
+});
+
 test('a stuck audio Range is compared and retried once on the winner without moving the video', async () => {
   for (const scenario of ['stuck audio', 'audio header', 'buffered audio']) {
     const h = harness({ initial: preparing }); h.buffer(scenario === 'buffered audio' ? 20 : 0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
@@ -120,9 +207,24 @@ test('a stuck audio Range is compared and retried once on the winner without mov
     assert.equal(new URL(h.request(media(), 'bytes=0-1048575').url).hostname, A, 'video keeps its host');
     assert.equal(new URL(h.request(audio(), 'bytes=67209-126000').url).hostname, C, 'later audio Ranges keep their host');
     h.advance(30000, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, 'the Range is compared once');
-    const history = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.'));
+    const history = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v2.'));
     assert.ok(JSON.parse(history[1]).rows.every(row => !row.meanBps), 'an audio sample never rates a host');
     h.close();
+  }
+});
+
+test('audio and video silent on one host are both moved by one comparison, whichever went silent first', async () => {
+  for (const first of ['together', 'audio first', 'video still arriving']) {
+    const h = harness({ initial: preparing }), moved = {}; h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+    const sound = 'bytes=1729-67208', get = (raw, range, name) => h.request(raw, range, () => { moved[name] = h.request(raw, range); });
+    const picture = get(media(), undefined, 'video'); get(audio(A), sound, 'audio');
+    h.advance(100, { move: false }); if (first === 'audio first') { h.advance(500, { move: false }); picture.progress(700000); }
+    if (first === 'video still arriving') { for (let i = 1; i < 10; i++) { h.advance(100, { move: false }); picture.progress(i * 100000); } assert.equal(h.pending.length, 2, first); assert.equal(h.kernel.getState().session.lastRace.track, 'audio'); h.close(); continue; }
+    h.advance(1750, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, first); assert.equal(h.kernel.getState().session.lastRace.track, 'video', first);
+    h.advance(200, { move: false }); await h.deliver(h.pending[0]); h.advance(250, { move: false }); await h.flush();
+    const winner = new URL(h.pending[0].url).hostname;
+    assert.deepEqual([moved.video, moved.audio].map(xhr => xhr && new URL(xhr.url).hostname), [winner, winner], first);
+    assert.equal(h.pending.length, 2, first + ': no second comparison'); assert.equal(h.kernel.getState().session.switchCount, 1); h.close();
   }
 });
 
@@ -143,6 +245,18 @@ test('a request rerouted at send keeps the headers set before it, including Rang
   xhr.setRequestHeader('Range', 'bytes=0-1048575'); xhr.setRequestHeader('X-Player', 'kept'); xhr.send();
   assert.equal(new URL(xhr.url).hostname, B, 'the request was reopened on the fixed host');
   assert.deepEqual(xhr.headers, { Range: 'bytes=0-1048575', 'X-Player': 'kept' }); h.close();
+});
+
+test('a slow server that redirects is judged by the host that was asked, and the answering host is only shown', () => {
+  const h = harness(); h.advance(3000, { frames: true });
+  for (let i = 0; i < 4; i++) {
+    h.buffer(20); const xhr = h.request(media(), `bytes=${i * 1048576}-${(i + 1) * 1048576 - 1}`);
+    xhr.responseURL = media('zz12s1.bilivideo.com'); h.advance(2500, { frames: true }); xhr.progress(1048576); xhr.complete(1048576);
+  }
+  h.buffer(20); h.request(media(), 'bytes=4194304-5242879');
+  const { session } = h.kernel.getState();
+  assert.equal(h.pending.length, 2, 'the slow server is compared'); assert.equal(session.lastRace.currentHost, A);
+  assert.deepEqual(session.hosts.map(row => row.host), [A]); assert.equal(h.api.getViewState().actualHost, 'zz12s1.bilivideo.com'); h.close();
 });
 
 test('the first request of a replaced player still starts a race when it gets stuck', async () => {
@@ -166,10 +280,9 @@ test('startup automatic comparison respects user pause, visibility and configura
   }
 });
 
-test('after playback starts, paused, seeking, hidden and stale observations cannot trigger comparisons', async () => {
+test('after playback starts, paused, hidden and stale observations cannot trigger comparisons', async () => {
   for (const [name, mutate] of [
     ['user pause', h => { h.video.paused = true; h.video.emit('pause'); }],
-    ['active seek', h => { h.video.seeking = true; h.video.emit('seeking'); }],
     ['hidden document', h => { h.document.hidden = true; h.document.emit('visibilitychange'); }],
     ['old observation', h => { h.stopObservations(); h.advance(2000, { move: false }); }]
   ]) {
@@ -179,13 +292,37 @@ test('after playback starts, paused, seeking, hidden and stale observations cann
   }
 });
 
+test('a seek that waits for a silent Range is rescued, a Range from before the seek is not and quick seeks start nothing', async () => {
+  for (const scenario of ['requested after the seek', 'requested before the seek', 'seek after seek']) {
+    const h = harness({ rvfc: true }); h.advance(2000, { frames: true }); let retry;
+    const seek = () => { h.video.seeking = true; h.video.emit('seeking'); h.buffer(0); }, get = () => h.request(media(), undefined, () => { retry = h.request(); });
+    if (scenario === 'requested before the seek') { get(); h.advance(500, { move: false }); seek(); }
+    else for (let i = 0; i < (scenario === 'seek after seek' ? 5 : 1); i++) { if (i) h.advance(800, { move: false }); seek(); get().cancel(); get(); }
+    h.advance(scenario === 'seek after seek' ? 800 : 1250, { move: false }); await h.flush();
+    assert.equal(h.pending.length, scenario === 'requested after the seek' ? 2 : 0, scenario);
+    if (h.pending.length) { await h.deliver(h.pending[0]); assert.equal(new URL(retry.url).hostname, new URL(h.pending[0].url).hostname); assert.equal(h.api.getState().counters.stalls, 0, 'a seek is still no stall'); }
+    h.close();
+  }
+});
+
+test('a seek whose Range goes to the last winner leaves it too when it stays silent', async () => {
+  const h = harness({ rvfc: true }); h.buffer(40); h.advance(3000, { frames: true }); let retry;
+  const range = 'bytes=8388608-9437183', first = h.request(); h.advance(300, { frames: true }); first.progress(1048576); first.complete(1048576);
+  assert.equal(h.api.retry(), true); h.advance(600, { frames: true }); await h.deliver(h.pending[0]); await h.deliver(h.pending[1]);
+  const [winner, runnerUp] = h.pending.map(item => new URL(item.url).hostname); assert.equal(h.kernel.getState().session.lastRace.verdict, 'current-fastest');
+  h.video.seeking = true; h.video.emit('seeking'); h.buffer(0);
+  h.request(media(), range, () => { retry = h.request(media(), range); }); h.advance(1250, { move: false }); assert.equal(new URL(retry.url).hostname, winner);
+  h.advance(2050, { move: false }); retry.cancel();
+  assert.equal(new URL(h.request(media(), range).url).hostname, runnerUp, 'no byte in two seconds is a failure, seeking or not'); assert.equal(h.pending.length, 2, 'the gap between comparisons holds'); h.close();
+});
+
 test('late old requests and race results cannot move a new network, player or video session', async () => {
   for (const cause of ['network reset', 'player replacement', 'new video']) {
     const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
     const xhr = h.request(); h.advance(1000, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, cause);
     if (cause === 'network reset') h.api.resetNetwork();
     else if (cause === 'player replacement') { h.replacePlayer(sharedEmitter({ ...h.video, isConnected: true })); h.api.getState(); }
-    else h.scope.__playinfo__ = payload('42242147914');
+    else { h.scope.__playinfo__ = payload('42242147914'); h.video.emit('emptied'); }
     h.advance(250, { move: false }); await h.flush();
     assert.ok(h.pending.every(item => item.init.signal.aborted), cause);
     for (const item of h.pending) await h.deliver(item);
@@ -228,7 +365,7 @@ test('stalls count only as delivery evidence, and fragments that fall behind mak
   const pace = (mediaMs, elapsedMs) => ({ mediaMs, elapsedMs });
   assert.equal(behindCount([pace(2000, 2500), pace(2000, 1000), pace(2000, 2100), pace(500, 2000)]), 2, 'short fragments do not count');
   assert.equal(behindCount([pace(2000, 1200), pace(2000, 1100)], 2), 2, 'twice the playback rate needs twice the pace');
-  const input = { requestAgeMs: 0, firstByteMs: 0, rangeBytes: 0, transferMs: 0, loadedBytes: 0, goodputBps: null, remainingMs: null,
+  const input = { idleMs: 0, rangeBytes: 0, transferMs: 0, loadedBytes: 0, goodputBps: null, remainingMs: null,
     requiredBps: 3e6, now, failedAt: [], recent: { bytes: 0, elapsedMs: 0, goodputBps: null, behind: P.LAG_COUNT } };
   assert.equal(decide({ ...input, bufferWallSeconds: 12 }), 'lagging');
   assert.equal(decide({ ...input, bufferWallSeconds: P.SHORTFALL_BUFFER_SECONDS }), null, 'a full buffer can absorb it');
@@ -256,7 +393,7 @@ test('repeated stalls start a race through the back-off, a win moves the whole v
   h.advance(300, { frames: true }); next.progress(1048576); next.complete(1048576);
   stall(); await h.flush();
   assert.ok(h.api.getState().events.some(row => row.type === 'switch-stalled' && row.host === winner), 'the stall on the new host is reported');
-  const history = JSON.parse([...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.'))[1]);
+  const history = JSON.parse([...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v2.'))[1]);
   assert.ok(history.rows.some(row => row.host === winner && row.failedAt > 0), 'the new host is recorded as failed');
   h.advance(10000, { frames: true }); await h.flush();
   assert.equal(h.pending.length, 8, 'and the next race starts as soon as the minimum gap allows');
@@ -264,7 +401,7 @@ test('repeated stalls start a race through the back-off, a win moves the whole v
   h.close();
 });
 
-const historyRows = h => { const entry = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v1.')); return entry ? JSON.parse(entry[1]).rows : []; };
+const historyRows = h => { const entry = [...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v2.')); return entry ? JSON.parse(entry[1]).rows : []; };
 const rejected = h => { for (const item of h.pending) item.resolve({ status: 403 }); };
 
 test('a race stopped before a winner ends as cancelled, keeps the 10 s gap and never reads as a finished test', async () => {
@@ -338,8 +475,8 @@ test('after a network reset, cleared data or a reconnect no race starts from ear
       else play(h, 0, 1, 4000);
       stallOnce(h); h.advance(3100, { frames: true }); stallOnce(h); await h.flush(); assert.equal(h.pending.length, 2, label);
       if (evidence === 'switched host') { await h.deliver(h.pending[0]); await h.deliver(h.pending[1]); h.advance(3100, { frames: true }); play(h, 1, 2); assert.equal(h.kernel.getState().session.switchCount, 1); }
-      reset(h); await h.flush(); h.advance(500, { frames: true }); if (evidence === 'switched host') stallOnce(h);
-      await smooth(h, 5); assert.equal(h.pending.length, 2, label); assert.equal(historyRows(h).length, 0, label); h.close();
+      reset(h); await h.flush(); assert.equal(historyRows(h).length > 0, name === 'online', `${label}: only the user clears the learned speeds`); h.advance(500, { frames: true }); if (evidence === 'switched host') stallOnce(h);
+      await smooth(h, 5); assert.equal(h.pending.length, 2, label); h.close();
     }
 });
 
@@ -399,4 +536,63 @@ test('a player retry on an unlisted media host confirms the synthetic timeout wi
   h.advance(4000, { move: false }); await h.flush();
   const { events, enabled } = h.kernel.getState().session.syntheticTimeouts;
   assert.deepEqual(events.map(row => row.phase), ['triggered', 'retried']); assert.equal(events[1].retryId, null); assert.equal(enabled, true); h.close();
+});
+
+const next = '42242147914', card = '42253000001', first = 'bytes=0-1048575';
+const lasting = (cid, seconds) => ({ data: { ...payload(cid).data, timelength: seconds * 1000 } });
+const racedCids = h => h.pending.map(item => /(\d+)-1-/.exec(item.url)[1]);
+const playing = () => { const h = harness(); h.buffer(120); h.video.emit('playing'); h.advance(3000, { frames: true }); play(h, 0, 2); h.buffer(1); return h; };
+
+test('another video on the page never takes the playing video out of recovery, its race or its figures', async () => {
+  for (const [name, when, other] of [
+    ['manifest during the hang', 500, h => h.scope.JSON.parse(JSON.stringify(payload(card)))],
+    ['manifest and Ranges during the hang', 500, h => { h.scope.__playinfo__ = payload(card); h.request(media(B, card), first); h.request(audio(B, card), first); }],
+    ['manifest and Ranges during the race', 1200, h => { h.scope.__playinfo__ = payload(card); h.request(media(B, card), first); }]
+  ]) {
+    const h = playing(); let moved = 0; h.request(media(), 'bytes=8388608-9437183', () => { moved++; });
+    h.advance(when, { move: false }); other(h); h.advance(1250 - when, { move: false }); await h.flush();
+    assert.deepEqual(racedCids(h), ['42231991605', '42231991605'], name); await h.deliver(h.pending[0]);
+    const state = h.api.getState(); assert.equal(moved, 1, name); assert.equal(state.session.cid, '42231991605', name); assert.equal(state.requestedHost, A, name); h.close();
+  }
+  const h = playing(); h.buffer(120); h.scope.__playinfo__ = payload(card); const before = h.api.getState();
+  const preview = h.request(media(B, card), first); h.advance(300, { frames: true }); preview.progress(1048576); preview.complete(1048576);
+  const left = h.request(media(B, card), 'bytes=1048576-2097151'); h.advance(2500, { frames: true }); left.progress(65536); left.cancel();
+  const after = h.api.getState(); assert.equal(after.actualHost, A); assert.deepEqual(after.counters, before.counters); assert.ok(historyRows(h).every(row => !row.failedAt)); h.close();
+});
+
+test('the video the watched player really changes to takes over at once, its first Range included', async () => {
+  const change = { emptied: h => h.video.emit('emptied'), 'new element': h => h.replacePlayer(sharedEmitter({ ...h.video })) };
+  for (const [how, apply] of Object.entries(change)) for (const order of ['request after the change', 'request before the change', 'preloaded, then a request after the change', 'another card loads as well']) {
+    const h = playing(), name = `${how}, ${order}`; h.scope.__playinfo__ = payload(next); h.request(media(), 'bytes=8388608-9437183');
+    if (order.startsWith('preloaded')) { const early = h.request(media(A, next), first); h.advance(200, { frames: true }); early.progress(1048576); early.complete(1048576); }
+    if (order.startsWith('another')) { h.scope.__playinfo__ = payload(card); h.request(media(B, card), first); }
+    if (order === 'request before the change') h.request(media(A, next), 'bytes=1048576-2097151');
+    apply(h); h.buffer(0); if (order !== 'request before the change') h.request(media(A, next), 'bytes=1048576-2097151');
+    h.advance(1250, { move: false }); await h.flush();
+    assert.deepEqual(racedCids(h), [next, next], name); assert.equal(h.api.getState().session.cid, next, name); h.close();
+  }
+});
+
+test('a card that asks first after a change gives way to the video that lasts as long as the player says', async () => {
+  const h = playing(); h.scope.__playinfo__ = lasting(card, 95); h.scope.__playinfo__ = lasting(next, 240);
+  h.video.emit('emptied'); h.buffer(0); h.request(media(B, card), first); h.request(media(A, next), first); assert.equal(h.api.getState().session.cid, card);
+  h.video.duration = 239.6; h.advance(1250, { move: false }); await h.flush();
+  assert.deepEqual(racedCids(h), [next, next]); assert.equal(h.api.getState().session.cid, next); h.close();
+});
+
+test('after the quality changes every Range is judged by the bitrate of its own file, in any order of qualities and codecs', async () => {
+  const file = (id, codec) => `https://${A}/upgcxcode/1/42231991605-1-${id + codec}.m4s`, rates = { 30120: 15000000, 30032: 800000 };
+  const manifest = { data: { dash: { video: Object.entries(rates).flatMap(([id, bandwidth]) => [[7, 0], [12, 1000], [13, 2000]].map(([codecid, codec]) =>
+    ({ id: Number(id) - 30000, codecid, bandwidth, baseUrl: file(Number(id), codec), backupUrl: [file(Number(id), codec).replace(A, B)] }))) } } };
+  const high = 30120, low = 30032;
+  for (const [name, order, races] of [['lowered', [high, high, high, high, low, low], false], ['codecs mixed', [high, high, high, low, 31032, 32032, low], false],
+    ['a late high-quality Range between low ones', [low, low, low, high, low, low], false], ['raised', [low, low, low, low, low, high], true]]) {
+    const h = harness(); h.scope.__playinfo__ = manifest; h.video.emit('playing'); h.buffer(60); h.advance(3000, { frames: true });
+    order.forEach((id, index) => {
+      if (index === order.length - 1) h.buffer(20);
+      const xhr = h.request(file(id, 0), `bytes=${index}000000-${index}999999`);
+      if (index < order.length - 1) { h.advance(800, { frames: true }); xhr.progress(1000000); xhr.complete(1000000); }
+    });
+    await h.flush(); assert.equal(h.pending.length > 0, races, name); assert.equal(h.kernel.getState().session.requiredBps, rates[order.at(-1)] ?? 800000, name); h.close();
+  }
 });

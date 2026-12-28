@@ -6,8 +6,17 @@ const root = path.resolve(__dirname, '../..');
 const label = runLabel() || 'current';
 const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
 
+const media = Buffer.from(Uint8Array.from({ length: 1048576 }, (_, index) => index * 2654435761 >>> 24)), ranges = [];
+function serveRange(req, res) {
+  const [start, end] = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range).slice(1).map(Number); ranges.push(req.headers.range);
+  res.writeHead(206, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'video/mp4', 'Last-Modified': 'Mon, 01 Dec 2025 00:00:00 GMT',
+    'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${media.length}` });
+  res.end(media.subarray(start, end + 1));
+}
+
 (async () => {
   const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/media')) return serveRange(req, res);
     if (req.url === '/') return res.end('<!doctype html><title>Native XHR ordering</title>');
     if (req.url.endsWith('/error')) return req.socket.destroy();
     if (req.url.endsWith('/timeout') || req.url.endsWith('/abort')) return;
@@ -19,6 +28,8 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
   const bundled = await require('esbuild').build({ absWorkingDir: root, entryPoints: ['src/page/request-interceptor.js'], bundle: true, format: 'iife',
     globalName: 'BiliSmoothRequestInterceptor', platform: 'browser', target: ['chrome120'], write: false });
   const source = bundled.outputFiles[0].text;
+  const probe = (await require('esbuild').build({ absWorkingDir: root, entryPoints: ['src/page/network-probe.js'], bundle: true, format: 'iife',
+    globalName: 'BiliSmoothProbe', platform: 'browser', target: ['chrome120'], write: false })).outputFiles[0].text;
   const report = { label, generatedAt: new Date().toISOString(), sourceSha256: crypto.createHash('sha256').update(source).digest('hex'), checks: [] };
   try {
     browser = await chromium.launch({ channel: 'chromium', headless: true, args: ['--mute-audio'] }); report.browserVersion = browser.version();
@@ -77,6 +88,21 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
       try { Wrapped(); } catch (error) { compatibility.callWithoutNew = error.name === 'TypeError'; }
       return compatibility;
     });
+    const comparison = await open(); await comparison.addScriptTag({ content: probe });
+    report.comparedBytes = await comparison.evaluate(async url => {
+      const race = onWinner => BiliSmoothProbe.race({ scope: window, now: () => performance.now(), fetch, signal: new AbortController().signal,
+        range: { start: 0, end: 1048575 }, targets: [{ host: 'local', url }], onWinner });
+      let retry;
+      await race(() => { retry = new Promise(resolve => {
+        const xhr = new XMLHttpRequest(); xhr.open('GET', url); xhr.responseType = 'arraybuffer'; xhr.setRequestHeader('Range', 'bytes=0-1048575');
+        xhr.onload = () => { const bytes = new Uint8Array(xhr.response); resolve({ status: xhr.status, length: bytes.length, same: bytes.every((value, index) => value === index * 2654435761 >>> 24) }); }; xhr.send();
+      }); });
+      const result = await retry; await race(() => {}); return result;
+    }, `http://localhost:${server.address().port}/media`);
+    report.comparedBytes.ranges = ranges;
+    report.checks.push({ name: 'a player Range on the winner downloads only what the comparison did not', passed: ranges[0] === 'bytes=0-786431' && ranges[1] === 'bytes=786432-1048575', ranges });
+    report.checks.push({ name: 'the joined body is the original file', passed: report.comparedBytes.status === 206 && report.comparedBytes.length === media.length && report.comparedBytes.same });
+    report.checks.push({ name: 'a comparison always reaches the server', passed: ranges[2] === 'bytes=0-786431' && ranges.length === 3 });
     for (const [name, passed] of Object.entries(report.compatibility)) report.checks.push({ name: 'native constructor: ' + name, passed });
     for (const row of report.phases) {
       const initial = row.events.filter(event => event.request === 1 || event.who === 'consumer');

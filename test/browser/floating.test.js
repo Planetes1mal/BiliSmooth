@@ -57,6 +57,12 @@ const shadow = (page, selector, fn = node => node.textContent) => page.evaluate(
 const phase = page => page.evaluate(() => document.querySelector('#bilismooth-floating').dataset.phase);
 const mutate = async (page, code) => { await page.evaluate(code); await page.waitForTimeout(80); };
 const rect = locator => locator.boundingBox();
+async function settles(host, reached) {
+  const end = Date.now() + 5000;
+  let box = await rect(host);
+  while (!(box && reached(box)) && Date.now() < end) { await new Promise(resolve => setTimeout(resolve, 30)); box = await rect(host); }
+  return box;
+}
 const overlaps = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
 describe('floating control', { concurrency: 8 }, () => {
@@ -313,21 +319,24 @@ describe('floating control', { concurrency: 8 }, () => {
     await page.mouse.move(start.x + 10, start.y + 10); await page.mouse.down();
     await page.mouse.move(400, 300, { steps: 6 }); await page.mouse.move(14, 300, { steps: 6 }); await page.mouse.up();
     await page.waitForTimeout(500);
-    const snapped = await rect(host);
+    const snapped = await settles(host, box => Math.abs(box.x - 8) <= 1);
+    await page.waitForFunction(() => !document.querySelector('#bilismooth-floating').style.transform);
     assert.ok(Math.abs(snapped.x - 8) <= 1, 'snapped to the left edge');
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('bilismooth.panel.position.v3'))?.snapX);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bilismooth.panel.position.v3')));
     assert.equal(saved.snapX, 'left');
-    await host.locator('#entry').focus(); await page.keyboard.press('ArrowRight');
-    assert.ok((await rect(host)).x > snapped.x, 'arrow key moves');
-    await page.keyboard.press('Home'); await page.waitForTimeout(80);
-    const reset = await rect(host);
+    await page.mouse.move(700, 880); await page.waitForFunction(() => document.querySelector('#bilismooth-floating').dataset.phase === 'edge');
+    await host.locator('#entry').focus(); await page.waitForFunction(() => document.querySelector('#bilismooth-floating').shadowRoot.activeElement);
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => { const host = document.querySelector('#bilismooth-floating'); return host.dataset.phase === 'edge' && host.shadowRoot.activeElement?.id === 'entry'; });
+    await page.keyboard.press('ArrowRight');
+    assert.ok((await settles(host, box => box.x > snapped.x)).x > snapped.x, 'arrow key moves');
+    await page.keyboard.press('Home');
+    const reset = await settles(host, box => box.x > 1000);
     assert.ok(reset.x > 1000, 'Home returns to the default corner');
     await mutate(page, () => document.querySelector('.bpx-player').classList.add('mode-webfullscreen'));
-    await page.evaluate(() => BiliSmoothFloating.refresh()); await page.waitForTimeout(120);
-    assert.equal(await page.evaluate(() => document.querySelector('#bilismooth-floating').hidden), true);
+    await page.evaluate(() => BiliSmoothFloating.refresh()); await host.waitFor({ state: 'hidden' });
     await mutate(page, () => document.querySelector('.bpx-player').classList.remove('mode-webfullscreen'));
-    await page.evaluate(() => BiliSmoothFloating.refresh()); await page.waitForTimeout(120);
-    assert.equal(await page.evaluate(() => document.querySelector('#bilismooth-floating').hidden), false);
+    await page.evaluate(() => BiliSmoothFloating.refresh()); await host.waitFor({ state: 'visible' });
     assert.equal(await phase(page), 'edge');
   });
 

@@ -35,6 +35,7 @@ export function create() {
     }
     row.recent.splice(0, index); row.recentBytes = bytes; row.recentMs = elapsedMs;
     row.lastFragment = { range: sample.range, firstByteMs: sample.firstByteMs, elapsedMs: sample.elapsedMs, completedAt: sample.completedAt };
+    if (sample.outcome === 'complete') row.completeBps = rate;
     if (sample.outcome === 'complete' && sample.bandwidth > 0) {
       row.paces.push({ mediaMs: sample.bytes * 8000 / sample.bandwidth, elapsedMs: sample.elapsedMs });
       if (row.paces.length > C.LAG_WINDOW) row.paces.shift();
@@ -45,7 +46,7 @@ export function create() {
     return [...hosts].map(([host, row]) => ({ host,
       goodputBps: row.totalBytes >= C.THROUGHPUT_TRUST_MIN_BYTES ? Math.min(row.fast.value(), row.slow.value()) : null,
       ttfbMedianMs: median(row.recent.map(sample => sample.firstByteMs)),
-      recentBytes: row.recentBytes, recentMs: row.recentMs, recentBps: row.recentBytes * 8000 / row.recentMs, paces: row.paces.map(pace => ({ ...pace })),
+      recentBytes: row.recentBytes, recentMs: row.recentMs, recentBps: row.recentBytes * 8000 / row.recentMs, completeBps: row.completeBps ?? null, paces: row.paces.map(pace => ({ ...pace })),
       lastFragment: { ...row.lastFragment } }));
   }
   return { record, snapshot };
