@@ -55,7 +55,7 @@ export function fullscreen(scope) {
   const document = scope.document;
   if (document.fullscreenElement) return true;
   const players = [...document.querySelectorAll('.bpx-player-container,.bpx-player,#bilibili-player')];
-  if (players.some(node => node.matches('.bpx-player.mode-webfullscreen,#bilibili-player.mode-webscreen,.bpx-player.mode-fullscreen'))) return true;
+  if (players.some(node => node.matches('.bpx-player-container[data-screen=web],.bpx-player.mode-webfullscreen,#bilibili-player.mode-webscreen,.bpx-player.mode-fullscreen'))) return true;
   for (const node of players) {
     const rect = node.getBoundingClientRect();
     if (rect.width < scope.innerWidth - 4 || rect.height < scope.innerHeight - 4 || Math.abs(rect.left) > 2 || Math.abs(rect.top) > 2) continue;

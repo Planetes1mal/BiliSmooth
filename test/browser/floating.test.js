@@ -358,6 +358,20 @@ async function choose(page, host, name) {
 }
 const storedCorner = async page => { const { snapX, snapY } = await stored(page); return [snapX, snapY]; };
 
+test('web full screen on a bangumi page, where a layer around the player fills the window, hides the control', async () => {
+  const { page, host } = await fixture({ path: '/bangumi/play/ss28747' });
+  await host.waitFor({ state: 'visible' });
+  const screen = name => page.evaluate(name => {
+    const player = document.querySelector('.bpx-player-container'), layer = player.closest('#layer') || document.createElement('div');
+    if (!layer.id) { layer.id = 'layer'; player.replaceWith(layer); layer.append(player); }
+    layer.style.cssText = name === 'web' ? 'position:fixed;inset:0' : '';
+    player.style.cssText = name === 'web' ? 'position:relative;left:0;top:0;width:100%;height:100%' : '';
+    player.dataset.screen = name;
+  }, name);
+  await screen('web'); await host.waitFor({ state: 'hidden' });
+  await screen('normal'); await host.waitFor({ state: 'visible' });
+});
+
 test('Home, the menu and the dashboard reset store the corner; it follows a resize, holds in another window and is marked in the menu', async () => {
   const { page, context, host, errors } = await fixture();
   await host.waitFor({ state: 'visible' });
