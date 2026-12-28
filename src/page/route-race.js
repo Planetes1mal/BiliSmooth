@@ -34,13 +34,14 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     row.failures = row.failures.filter(failure => at - failure.at <= C.ERROR_WINDOW_MS);
     const player = watchedVideo(), requiredBps = (delivery.get(request.originalUrl)?.bandwidth || 0) * (player?.playbackRate || 1);
     const audio = request.representationKind === 'audio';
-    const keepHost = audio || trigger === 'stuck' && !stalled && requiredBps > 0 && sustained >= requiredBps * C.SHORTFALL_RATE_FACTOR
-      && !row.failures.some(failure => failure.host === currentHost && failure.stuckKey !== key);
+    const failedBefore = row.failures.some(failure => failure.host === currentHost && failure.stuckKey !== key);
+    const keepHost = audio || trigger === 'stuck' && !stalled && !failedBefore && requiredBps > 0 && sustained >= requiredBps * C.SHORTFALL_RATE_FACTOR;
     if (trigger === 'stuck' && !audio && !request.deliveryFailureRecorded) {
       row.failures = row.failures.filter(failure => failure.host !== currentHost || failure.stuckKey !== key);
       ledger.noteHostFailure(request, currentHost); row.failures.at(-1).stuckKey = key;
     }
-    const currentRate = request.bytes * 8000 / ((request.completedAt || now()) - request.startedAt) || (request.completedAt ? sustained : 0);
+    const startedAt = now(), startedBytes = request.bytes, silent = () => !request.completedAt && now() - request.lastByteAt >= C.STUCK_SILENT_MS;
+    const currentRate = silent() ? 0 : request.bytes * 8000 / ((request.completedAt || now()) - request.startedAt) || (request.completedAt ? sustained : 0);
     const rate = Math.min(currentRate, measured?.recentBps ?? Infinity);
     const currentMs = rate > 0 ? (end - start + 1) * 8000 / rate : Infinity;
     const record = { at, networkEpoch: epoch, currentHost, requestId: request.id, track: audio ? 'audio' : 'video', trigger, stalled, range: `bytes=${start}-${end}`, contenders: targets.map(target => target.host),
@@ -53,19 +54,26 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     }
     const sampledNext = !!request.completedAt, pastEnd = (sample, received) => sampledNext && (sample.status === 416 || sample.error === 'incomplete-range')
       && sample.bytes === received && received <= end - start;
+    function finishesFirst(sample) {
+      const total = Number(match[2]) - Number(match[1]) + 1, rate = (request.bytes - startedBytes) / (now() - startedAt);
+      return trigger === 'stuck' && rate > 0 && now() - request.lastByteAt < C.STUCK_TRANSFER_MIN_MS
+        && (total - request.bytes) / rate <= sample.firstByteMs + total * (sample.elapsedMs - sample.firstByteMs) / sample.bytes;
+    }
+    const carries = sample => sample.bytes * 8000 >= requiredBps * C.STUCK_RATE_FACTOR * (sample.elapsedMs - sample.firstByteMs);
     const round = { cid: session.cid, key, row, record, raced: row.raced.has(key), stallsHandledAt: row.stallsHandledAt, completedHost: null, controller: new root.AbortController() }; measuredRace = round;
     log('race', { reason: 'started', id: request.id, host: currentHost });
     race({ scope: root, now, fetch: nativeFetch, signal: round.controller.signal, range: { start, end }, targets,
       onWinner(sample) {
         if (measuredRace !== round) return;
         record.winner = sample.host; record.samples = [sample];
-        if (round.completedHost && round.completedHost !== sample.host) { record.verdict = 'current-fastest'; decided(); }
-        else if (beatsCurrent(sample.elapsedMs, currentMs)) {
+        const quiet = !(currentMs < Infinity) || silent();
+        if (round.completedHost && round.completedHost !== sample.host || finishesFirst(sample)) { record.verdict = 'current-fastest'; decided(); }
+        else if (quiet || beatsCurrent(sample.elapsedMs, currentMs)) {
           const previousHost = session.activeEpoch === epoch && session.activeHost || currentHost;
-          const scope = keepHost || previousHost === sample.host ? 'fragment' : 'video';
+          const scope = keepHost || quiet && !failedBefore && !carries(sample) || previousHost === sample.host ? 'fragment' : 'video';
           ledger.fragmentState(row, key).host = sample.host;
           if (scope === 'fragment') {
-            if (!audio && (!session.activeHost || session.activeEpoch !== epoch)) session.activeHost = currentHost;
+            if (!audio && (!session.activeHost || session.activeEpoch !== epoch)) session.activeHost = keepHost ? currentHost : null;
             record.verdict = 'fragment';
           } else {
             session.activeHost = sample.host; row.switchCount++; record.switched = true; record.verdict = 'switched';
@@ -82,7 +90,7 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     }).then(result => {
       if (measuredRace !== round) return;
       const received = Math.max(...result.samples.map(sample => sample.bytes));
-      measuredRace = null; history.recordRace(result.samples.filter(sample => audio ? !sample.ok : !pastEnd(sample, received))); saveHistory(); record.samples = result.samples; record.runnerUp = result.runnerUp?.host || null; row.runnerUp = record.runnerUp;
+      measuredRace = null; history.recordRace(result.samples.filter(sample => audio ? !sample.ok : !pastEnd(sample, received))); saveHistory(); record.samples = result.samples; record.runnerUp = result.runnerUp?.host || null; row.runnerUp = result.runnerUp && carries(result.runnerUp) ? record.runnerUp : null;
       if (!record.winner) { record.verdict = 'no-completion'; decided(); }
       log('race', { reason: 'finished', id: request.id, host: record.winner || currentHost, bytes: result.totalBytes });
     }).catch(() => { if (measuredRace === round) stop(); });

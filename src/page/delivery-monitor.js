@@ -48,12 +48,11 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
       if (!range || row.raced.has(key)) continue;
       const rangeBytes = Number(range[2]) - Number(range[1]) + 1;
       if (request.bytes >= rangeBytes) continue;
-      const rate = request.bytes * 8000 / (at - request.startedAt) || 0;
+      const rate = request.firstByteAt === null ? 0 : request.bytes * 8000 / Math.max(1, at - request.firstByteAt);
       const measured = ledger.measurementFor(session.cid, request.host), kind = request.representationKind;
       const requiredBps = delivery.get(request.originalUrl)?.bandwidth || 0;
-      const trigger = decide({ kind, requestAgeMs: at - request.startedAt,
-        firstByteMs: request.firstByteAt === null ? null : request.firstByteAt - request.startedAt,
-        rangeBytes, transferMs: request.firstByteAt === null ? 0 : at - request.firstByteAt, loadedBytes: request.bytes,
+      const trigger = decide({ kind, idleMs: at - request.lastByteAt, rangeBytes,
+        transferMs: request.firstByteAt === null ? 0 : at - request.firstByteAt, loadedBytes: request.bytes,
         goodputBps: rate, remainingMs: rate > 0 ? (rangeBytes - request.bytes) * 8000 / rate : Infinity,
         bufferWallSeconds: evidence.buffer / evidence.rate, requiredBps: requiredBps * evidence.rate,
         recent: { bytes: measured?.recentBytes || 0, elapsedMs: measured?.recentMs || 0, goodputBps: measured?.recentBps ?? null,
