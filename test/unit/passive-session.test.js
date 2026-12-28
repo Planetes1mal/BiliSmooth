@@ -605,6 +605,18 @@ test('a picture frozen for less than two seconds is not counted when its last fr
   const state = run(1000); assert.equal(state.media.playback, 'frozen'); assert.equal(state.counters.frameStalls, 1);
 });
 
+test('with two videos on the page, progress events reuse the chosen player and a request, a removed player or a new video chooses again', () => {
+  const h = harness(); let reads = 0;
+  const player = width => emitter({ paused: false, readyState: 4, currentTime: 1, buffered: { length: 0 }, isConnected: true, width, getBoundingClientRect() { reads++; return { width: this.width, height: 100 }; } });
+  const main = player(960), preview = player(240), choose = h.kernelOptions.getPlayer;
+  h.setPlayers([main, preview]); assert.equal(choose(), main);
+  reads = 0; for (let i = 0; i < 50; i++) assert.equal(choose(false), main);
+  assert.equal(reads, 0, 'progress events read no layout');
+  preview.width = 1200; assert.equal(choose(false), main); assert.equal(choose(), preview, 'a request chooses again at once');
+  preview.isConnected = false; h.setPlayers([main]); assert.equal(choose(false), main, 'a removed player');
+  h.setPlayers([main, player(1300)]); assert.notEqual(choose(false), main, 'a new video');
+});
+
 test('a queued rVFC timestamp behind the latest observation does not erase established presentation evidence', () => {
   const h = harness({ rvfc: true, video: { currentTime: 0, playbackRate: 1 } });
   h.presentFrame(10, { presentedFrames: 1, mediaTime: 0.01 });

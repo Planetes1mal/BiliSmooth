@@ -48,7 +48,7 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
     log(event.type, event); notify();
   }
   kernel = createKernel({ scope, config: sync.config(), onEvent: onKernel,
-    getPlayer: () => { observer.bind(); return observer.player(); },
+    getPlayer: fresh => { observer.bind(fresh); return observer.player(); },
     classifyRequest: (originalUrl, url) => (catalog.request(originalUrl) || catalog.request(url))?.kind || 'unknown',
     getPlaybackEvidence: () => observer.evidence() });
   function resetNetwork(reason = 'manual') {
