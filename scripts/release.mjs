@@ -97,7 +97,7 @@ async function verify(spec, { draft = false, timeout = 900 } = {}) {
     if (!release?.draft) fail(`Expected an existing draft for ${spec.tag}; published releases must not be overwritten.`);
     return verifyAssets(release, spec);
   }
-  const head = await git(['rev-parse', 'HEAD']), deadline = Date.now() + timeout * 1000;
+  const head = await git(['rev-parse', 'HEAD']), startedAt = Date.now(), deadline = startedAt + timeout * 1000;
   let last = '';
   do {
     const response = await api(`/actions/workflows/release.yml/runs?head_sha=${head}&event=push&per_page=20`, { missing: true });
@@ -110,7 +110,7 @@ async function verify(spec, { draft = false, timeout = 900 } = {}) {
       if (release && !release.draft) return verifyAssets(release, spec);
     }
     if (Date.now() >= deadline) break;
-    await new Promise(resolve => setTimeout(resolve, Math.min(30000, deadline - Date.now())));
+    await new Promise(resolve => setTimeout(resolve, Math.min(Date.now() - startedAt < 120000 ? 5000 : 30000, deadline - Date.now())));
   } while (Date.now() <= deadline);
   fail(`Timed out waiting for published ${spec.tag}. Inspect https://github.com/${REPOSITORY}/actions/workflows/release.yml then rerun: node scripts/release.mjs verify --tag ${spec.tag}`);
 }
