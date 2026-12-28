@@ -51,12 +51,12 @@ export function createHistory({ now = Date.now, random = Math.random, initial } 
       else if (['http', 'network', 'timeout', 'incomplete-range'].includes(sample.error)) recordFailure(sample.host, at);
     }
   }
-  function challengers(candidates, favored = []) {
+  function challengers(candidates, favored = [], issued = []) {
     const at = now(), failed = host => { const row = rows.get(host); return row?.failedAt > 0 && at - row.failedAt < C.HISTORY_FAILURE_MS; };
     const available = [...new Set(candidates)], measured = available.filter(host => !failed(host))
       .map(host => rows.get(host)?.meanBps).filter(value => value > 0).sort((a, b) => a - b);
     const unknown = measured.length ? measured[Math.floor((measured.length - 1) / 2)] : 0;
-    const score = host => rows.get(host)?.meanBps ?? unknown;
+    const score = host => rows.get(host)?.meanBps ?? (issued.includes(host) ? Infinity : unknown);
     available.sort((a, b) => Number(failed(a)) - Number(failed(b)) || score(b) - score(a)
       || Number(favored.includes(b)) - Number(favored.includes(a)) || Number(mainland.has(b)) - Number(mainland.has(a)));
     const picked = [];

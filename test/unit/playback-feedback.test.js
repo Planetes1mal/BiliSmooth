@@ -9,6 +9,8 @@ test('regional history ranks only challengers with decay, failure tiers and inde
   const half = 3*24*60*60*1000;
   for (const row of [
     { name:'unknown mainland ties', candidates:[A,K,C,H], expected:[C,H] },
+    { name:'an untested issued host goes first', samples:[race(H,30),race(A,10)], candidates:[A,C,H,K], issued:[K], expected:[K,H] },
+    { name:'a failed issued host goes last', failures:[K], candidates:[A,C,H,K], issued:[K], expected:[C,H] },
     { name:'lower median', samples:[race(H,10),race(C,30)], candidates:[K,H,C], expected:[C,H] },
     { name:'unrelated history does not set candidate median', samples:[race(H,10),race(C,30),race(A,900)], candidates:[K,H,C], expected:[C,H] },
     { name:'failure tier beats exploration', failures:[C], candidates:[C,H,A], random:[0,0], expected:[A,H] },
@@ -17,7 +19,7 @@ test('regional history ranks only challengers with decay, failure tiers and inde
   ]) {
     let at=1000000; const values=[...(row.random||[])], h=feedback.createHistory({now:()=>at,random:()=>values.length?values.shift():0.9});
     h.recordRace(row.samples||[]); for(const host of row.failures||[])h.recordFailure(host);
-    const before=[...row.candidates];assert.deepEqual(h.challengers(row.candidates),row.expected,row.name);assert.deepEqual(row.candidates,before);
+    const before=[...row.candidates];assert.deepEqual(h.challengers(row.candidates,[],row.issued),row.expected,row.name);assert.deepEqual(row.candidates,before);
   }
   let at=1000000;const h=feedback.createHistory({now:()=>at,random:()=>0.9});h.recordRace([race(H,10)]);at+=half;h.recordRace([race(H,40)]);
   assert.equal(h.snapshot().rows[0].meanBps,30000000);assert.equal(h.snapshot().rows[0].weight,1.5);

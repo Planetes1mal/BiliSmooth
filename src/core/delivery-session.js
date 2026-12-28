@@ -67,13 +67,14 @@ export function create({ pool = settings.candidatePool } = {}) {
     const representation = get(raw);
     return representation ? [...new Set([...representation.urls.keys(), ...hosts()])].filter(host => addressForHost(raw, host)) : [];
   }
+  const issuedHosts = raw => [...get(raw)?.urls.keys() || []];
   function snapshot() {
     const row = current();
     return row ? { cid: row.cid, requiredBps: row.requiredBps,
       representations: [...row.representations.values()].map(rep => ({ id: rep.id, kind: rep.kind, bandwidth: rep.bandwidth, height: rep.height,
         codecs: rep.codecs, codecId: rep.codecId, requested: rep.key === row.requestedVideo, issuedHosts: [...rep.urls.keys()] })) } : null;
   }
-  return { collect, request, addressForHost, candidates, get, cidOf, session, play, current, snapshot };
+  return { collect, request, addressForHost, candidates, issuedHosts, get, cidOf, session, play, current, snapshot };
 }
 const deliverySession = Object.freeze({ create });
 export default deliverySession;
