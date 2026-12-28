@@ -2,13 +2,13 @@ import { constants as C } from '../core/delivery-policy.js';
 import { create as createThroughput } from '../core/throughput.js';
 
 export function createLedger({ delivery, now, wallNow, document, emit, hostOf, absolute, classifyRequest, playbackEvidence, requestGeneration,
-  watchedVideo, watchVideo, recordHostFailure, onFragmentComplete, afterChange }) {
+  watchedVideo, watchVideo, recordHostFailure, recordHostSpeed, onFragmentComplete, afterChange }) {
   const mediaRequests = new Map(), recentFragments = new Map(), retention = new Map(), measurements = new Map();
   let requestSerial = 0, networkEpoch = 0, mediaGeneration;
 
   function retained(cid) {
     if (!retention.has(cid)) retention.set(cid, { switchCount: 0, nextTestAt: 0, nextAutomaticAt: 0, automaticDelayMs: 0, stallsHandledAt: wallNow(),
-      raced: new Set(), fragments: new Map(), failures: [], races: [], switches: [], runnerUp: null });
+      raced: new Set(), rated: new Set(), fragments: new Map(), failures: [], races: [], switches: [], runnerUp: null });
     return retention.get(cid);
   }
   function fragmentKey(raw, range) {
@@ -76,6 +76,10 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
         } else if (event.complete) {
           retained(request.cid).fragments.delete(key);
           onFragmentComplete(key, event.host);
+          const { rated } = retained(request.cid);
+          if (request.representationKind === 'video' && request.transport === 'xhr' && !rated.has(key)) {
+            rated.add(key); recordHostSpeed({ host: request.host, bytes: event.bytes, firstByteMs: event.firstByteMs, elapsedMs: event.elapsedMs });
+          }
         }
       }
       let meter = measurements.get(request.cid);
