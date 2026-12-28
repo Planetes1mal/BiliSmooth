@@ -5,7 +5,7 @@ export const constants = Object.freeze({
   THROUGHPUT_SAMPLE_MIN_BYTES: 16 * 1024, THROUGHPUT_TRUST_MIN_BYTES: MIN_MEASURABLE_BYTES,
   THROUGHPUT_RECENT_BYTES: 4 * 1024 * 1024, THROUGHPUT_RECENT_MS: 8000,
   STUCK_RANGE_MIN_BYTES: MIN_MEASURABLE_BYTES, STUCK_AUDIO_RANGE_MIN_BYTES: 16 * 1024, STUCK_LOADED_MIN_BYTES: MIN_MEASURABLE_BYTES,
-  STUCK_FIRST_BYTE_MS: 1000, STUCK_BUFFER_SECONDS: 3, COMPLETION_RESERVE_SECONDS: 2,
+  STUCK_SILENT_MS: 1000, STUCK_BUFFER_SECONDS: 3, COMPLETION_RESERVE_SECONDS: 2,
   STUCK_TRANSFER_MIN_MS: 500, STUCK_REMAINING_MIN_MS: 1000, STUCK_RATE_FACTOR: 1.3,
   SHORTFALL_BUFFER_SECONDS: 30, SHORTFALL_RATE_FACTOR: 1.2,
   ERROR_WINDOW_MS: 30000, ERROR_COUNT: 2,
@@ -21,16 +21,15 @@ export const constants = Object.freeze({
   EXPLORATION_SHARE: 1 / 5
 });
 export function decide(input) {
-  const { kind = 'video', requestAgeMs, firstByteMs, rangeBytes, transferMs, loadedBytes, goodputBps, remainingMs,
+  const { kind = 'video', idleMs, rangeBytes, transferMs, loadedBytes, goodputBps, remainingMs,
     bufferWallSeconds, recent, requiredBps, now, failedAt } = input;
-  const firstByteStuck = firstByteMs === null && requestAgeMs >= constants.STUCK_FIRST_BYTE_MS
-    && bufferWallSeconds < constants.STUCK_BUFFER_SECONDS;
+  const silent = idleMs >= constants.STUCK_SILENT_MS && bufferWallSeconds < constants.STUCK_BUFFER_SECONDS;
   const deliveryStuck = (transferMs >= constants.STUCK_TRANSFER_MIN_MS || loadedBytes >= constants.STUCK_LOADED_MIN_BYTES)
     && goodputBps < requiredBps * constants.STUCK_RATE_FACTOR
     && remainingMs > constants.STUCK_REMAINING_MIN_MS
     && remainingMs > (bufferWallSeconds - constants.COMPLETION_RESERVE_SECONDS) * 1000;
   const minimumBytes = kind === 'audio' ? constants.STUCK_AUDIO_RANGE_MIN_BYTES : constants.STUCK_RANGE_MIN_BYTES;
-  if (rangeBytes >= minimumBytes && (firstByteStuck || deliveryStuck)) return 'stuck';
+  if (rangeBytes >= minimumBytes && (silent || deliveryStuck)) return 'stuck';
   if (kind === 'audio') return null;
   if ((recent.bytes >= constants.THROUGHPUT_RECENT_BYTES || recent.elapsedMs >= constants.THROUGHPUT_RECENT_MS)
     && recent.goodputBps !== null && recent.goodputBps < requiredBps * constants.SHORTFALL_RATE_FACTOR

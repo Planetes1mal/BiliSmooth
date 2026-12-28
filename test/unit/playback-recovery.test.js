@@ -104,6 +104,36 @@ test('measured requests retry safely, disable unconfirmed synthetic timeouts and
   }
 });
 
+test('a body that falls silent late is moved after a second, one that comes back or only started late is kept', async () => {
+  const whole = 1048576, most = Math.floor(whole * 0.9);
+  for (const scenario of ['stays silent', 'comes back', 'late first byte']) {
+    const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+    let retry; const xhr = h.request(media(), undefined, () => { retry = h.request(); });
+    h.advance(scenario === 'late first byte' ? 900 : 100, { move: false }); xhr.progress(scenario === 'late first byte' ? 131072 : most);
+    if (scenario === 'late first byte') { h.advance(100, { move: false }); xhr.progress(786432); h.advance(100, { move: false }); assert.equal(h.pending.length, 0, scenario); h.close(); continue; }
+    h.advance(900, { move: false }); assert.equal(h.pending.length, 0, scenario + ': not before a second of silence');
+    h.advance(250, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, scenario);
+    h.advance(300, { move: false }); if (scenario === 'comes back') xhr.progress(whole - 1000);
+    await h.deliver(h.pending[0]);
+    assert.equal(!!retry, scenario === 'stays silent', scenario);
+    assert.equal(h.kernel.getState().session.lastRace.verdict, retry ? 'switched' : 'current-fastest', scenario); h.close();
+  }
+});
+
+test('a win over a silent server moves the whole video only to a server fast enough for it, or when the silent one fails again', async () => {
+  for (const [bodyMs, repeated, scope] of [[300, false, 'video'], [1500, false, 'fragment'], [1500, true, 'video']]) {
+    const h = harness({ initial: preparing }), name = `${bodyMs} ms, repeated ${repeated}`; h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+    if (repeated) h.request(media(), 'bytes=1048576-2097151').expire();
+    let retry; h.request(media(), undefined, () => { retry = h.request(); }); h.advance(1000, { move: false }); await h.flush();
+    let rest; const parts = [Promise.resolve({ done: false, value: new Uint8Array(1) }), new Promise(resolve => { rest = () => resolve({ done: false, value: new Uint8Array(786431) }); })];
+    h.pending[0].resolve({ status: 206, body: { getReader: () => ({ read: () => parts.shift() }) } }); await h.flush();
+    h.advance(bodyMs, { move: false }); rest(); await h.flush();
+    const { session } = h.kernel.getState(), winner = new URL(h.pending[0].url).hostname;
+    assert.equal(session.switches[0].scope, scope, name); assert.equal(new URL(retry.url).hostname, winner, name);
+    assert.equal(new URL(h.request(media(B), 'bytes=2097152-3145727').url).hostname, scope === 'video' ? winner : B, name + ': otherwise the address the player asks for'); h.close();
+  }
+});
+
 test('a stuck audio Range is compared and retried once on the winner without moving the video', async () => {
   for (const scenario of ['stuck audio', 'audio header', 'buffered audio']) {
     const h = harness({ initial: preparing }); h.buffer(scenario === 'buffered audio' ? 20 : 0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
@@ -240,7 +270,7 @@ test('stalls count only as delivery evidence, and fragments that fall behind mak
   const pace = (mediaMs, elapsedMs) => ({ mediaMs, elapsedMs });
   assert.equal(behindCount([pace(2000, 2500), pace(2000, 1000), pace(2000, 2100), pace(500, 2000)]), 2, 'short fragments do not count');
   assert.equal(behindCount([pace(2000, 1200), pace(2000, 1100)], 2), 2, 'twice the playback rate needs twice the pace');
-  const input = { requestAgeMs: 0, firstByteMs: 0, rangeBytes: 0, transferMs: 0, loadedBytes: 0, goodputBps: null, remainingMs: null,
+  const input = { idleMs: 0, rangeBytes: 0, transferMs: 0, loadedBytes: 0, goodputBps: null, remainingMs: null,
     requiredBps: 3e6, now, failedAt: [], recent: { bytes: 0, elapsedMs: 0, goodputBps: null, behind: P.LAG_COUNT } };
   assert.equal(decide({ ...input, bufferWallSeconds: 12 }), 'lagging');
   assert.equal(decide({ ...input, bufferWallSeconds: P.SHORTFALL_BUFFER_SECONDS }), null, 'a full buffer can absorb it');

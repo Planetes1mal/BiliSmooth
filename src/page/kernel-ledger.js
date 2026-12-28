@@ -65,7 +65,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
       cid: representation?.cid ?? null, fileCid, representationKind: representation?.kind ?? null,
       mediaGeneration, player: watchedVideo() };
     if (['video', 'audio'].includes(request.representationKind) && transport === 'xhr') {
-      request.bytes = 0; request.firstByteAt = null; request.hiddenOverlap = !!document?.hidden; mediaRequests.set(request.id, request);
+      request.bytes = 0; request.firstByteAt = null; request.lastByteAt = request.startedAt; request.hiddenOverlap = !!document?.hidden; mediaRequests.set(request.id, request);
     }
     const { player, ...observed } = request;
     emit({ type: 'request', ...observed, playing: playing(request) }); afterChange(); return request;
@@ -78,6 +78,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
       elapsedMs: Math.max(0, now() - request.startedAt), bytes: 0, complete: false, playing: playing(request), ...detail };
     emit(event);
     if (mediaRequests.has(request.id)) {
+      if (event.bytes > request.bytes) request.lastByteAt = now();
       request.bytes = event.bytes; request.firstByteAt = event.firstByteAt; request.hiddenOverlap = event.hiddenOverlap;
       if (type === 'transfer') {
         mediaRequests.delete(request.id);

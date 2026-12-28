@@ -391,7 +391,7 @@ test('recorded burst-and-stall fragments constrain the current host race estimat
   const measured = h.kernel.getState().session;
   assert.ok(Math.abs(measured.hosts[0].recentBps - 4977822.903543) < 0.01);
   assert.ok(Math.abs(measured.lastRace.currentMs - 1263.897114) < 0.01);
-  await h.advance(1881.5);
+  await h.advance(1881.5); xhr.progress(2000000);
   pending[0].resolve({ status: 206, body: { getReader: () => ({ read: async () => ({ done: false, value: new Uint8Array(786432) }) }) } });
   await h.flush();
   assert.equal(h.kernel.getState().session.lastRace.verdict, 'current-fastest');
