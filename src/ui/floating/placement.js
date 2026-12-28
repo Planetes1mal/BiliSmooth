@@ -1,5 +1,6 @@
 export const INSET = 8, SNAP_DISTANCE = 24;
-export const playerSelector = '.bpx-player-container,.bpx-player,#bilibili-player,.bilibili-player,video';
+const playerBoxSelector = '.bpx-player-container,.bpx-player,#bilibili-player,.bilibili-player';
+export const playerSelector = playerBoxSelector + ',video';
 const criticalSelector = playerSelector + ',.danmaku-box,.video-toolbar-container,.video-toolbar-left,.video-toolbar-right,.bili-header,[role=dialog],[aria-modal=true]';
 export const protectedSelector = criticalSelector + ',.right-container,.recommend-list-v1,.video-pod,.multi-page-v1';
 export const interactiveSelector = 'a[href],button,input,select,textarea,[role=button],[role=link],[contenteditable=true],[tabindex]:not([tabindex="-1"])';
@@ -53,8 +54,9 @@ export function snapCandidate(rect, bounds) {
 export function fullscreen(scope) {
   const document = scope.document;
   if (document.fullscreenElement) return true;
-  if (document.querySelector('.bpx-player.mode-webfullscreen,#bilibili-player.mode-webscreen,.bpx-player.mode-fullscreen')) return true;
-  for (const node of document.querySelectorAll('.bpx-player-container,.bpx-player,#bilibili-player')) {
+  const players = [...document.querySelectorAll('.bpx-player-container,.bpx-player,#bilibili-player')];
+  if (players.some(node => node.matches('.bpx-player.mode-webfullscreen,#bilibili-player.mode-webscreen,.bpx-player.mode-fullscreen'))) return true;
+  for (const node of players) {
     const rect = node.getBoundingClientRect();
     if (rect.width < scope.innerWidth - 4 || rect.height < scope.innerHeight - 4 || Math.abs(rect.left) > 2 || Math.abs(rect.top) > 2) continue;
     const style = scope.getComputedStyle(node);
@@ -97,7 +99,8 @@ export function createProtection(scope, host, onChange) {
     observed = next;
     playerObserver.disconnect();
     const targets = new Set();
-    for (const node of document.querySelectorAll(playerSelector)) for (let parent = node; parent && parent !== document; parent = parent.parentElement) targets.add(parent);
+    const players = [...document.querySelectorAll(playerSelector)].filter(node => node.localName !== 'video' || !node.closest(playerBoxSelector));
+    for (const node of players) for (let parent = node; parent && parent !== document; parent = parent.parentElement) targets.add(parent);
     for (const node of targets) playerObserver.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
   }
   function safe(at, width, height, bounds) {
