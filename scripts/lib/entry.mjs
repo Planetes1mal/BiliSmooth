@@ -11,10 +11,12 @@ export function isMain(moduleUrl) {
   return resolved === fileURLToPath(moduleUrl);
 }
 
-export function dispatch({ table, folder, kind, usage }) {
+export async function dispatch({ table, folder, kind, usage }) {
   const [name, ...rest] = process.argv.slice(2), entry = table[name];
   if (!name || name === '--help') { console.log(usage()); process.exitCode = name ? 0 : 1; return; }
   if (!entry) { console.error(`Unknown ${kind} "${name}".\n\n${usage()}`); process.exitCode = 1; return; }
+  const { requireBrowser } = await import('./browser.mjs');
+  if (!requireBrowser()) return;
   spawn(process.execPath, [fileURLToPath(new URL(entry.file, folder)), ...(entry.args || []), ...rest], { stdio: 'inherit' })
     .on('close', code => { process.exitCode = code ?? 1; });
 }
