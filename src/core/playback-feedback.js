@@ -51,7 +51,7 @@ export function createHistory({ now = Date.now, random = Math.random, initial } 
       else if (['http', 'network', 'timeout', 'incomplete-range'].includes(sample.error)) recordFailure(sample.host, at);
     }
   }
-  function challengers(candidates, favored = [], issued = []) {
+  function challengers(candidates, favored = [], issued = [], explore = true) {
     const at = now(), failed = host => { const row = rows.get(host); return row?.failedAt > 0 && at - row.failedAt < C.HISTORY_FAILURE_MS; };
     const available = [...new Set(candidates)], measured = available.filter(host => !failed(host))
       .map(host => rows.get(host)?.meanBps).filter(value => value > 0).sort((a, b) => a - b);
@@ -62,7 +62,7 @@ export function createHistory({ now = Date.now, random = Math.random, initial } 
     const picked = [];
     while (available.length && picked.length < C.RACE_CHALLENGERS) {
       const sameTier = available.filter(host => failed(host) === failed(available[0])).length;
-      const index = sameTier > 1 && random() < C.EXPLORATION_SHARE ? 1 + Math.floor(random() * (sameTier - 1)) : 0;
+      const index = explore && sameTier > 1 && random() < C.EXPLORATION_SHARE ? 1 + Math.floor(random() * (sameTier - 1)) : 0;
       picked.push(available.splice(index, 1)[0]);
     }
     return picked;
