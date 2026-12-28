@@ -35,6 +35,14 @@ function measure() {
   return rows;
 }
 
+async function settled() {
+  const frame = () => new Promise(requestAnimationFrame);
+  await frame(); await frame();
+  const roots = [document, document.getElementById('bilismooth-floating').shadowRoot];
+  await Promise.all(roots.flatMap(root => root.getAnimations()).filter(animation => Number.isFinite(animation.effect.getComputedTiming().endTime))
+    .map(animation => animation.finished.catch(() => {})));
+}
+
 (async () => {
   const floating = (await build({ absWorkingDir: root, entryPoints: ['src/ui/floating/index.js'], bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'text' } })).outputFiles[0].text;
   const settings = await fs.readFile(path.join(root, 'dist/extension/settings.js'), 'utf8');
@@ -59,7 +67,8 @@ function measure() {
       for (const phase of ['edge', 'preview', 'panel']) {
         if (phase === 'preview') await page.locator('#bilismooth-floating #entry').hover();
         if (phase === 'panel') await page.evaluate(() => BiliSmoothFloating.open());
-        await page.waitForTimeout(phase === 'edge' ? 50 : 300);
+        await page.waitForFunction(phase => document.getElementById('bilismooth-floating').dataset.phase === phase, phase);
+        await page.evaluate(settled);
         rows.push(...(await page.evaluate(measure)).map(row => ({ ...row, phase })));
       }
       const failed = rows.filter(row => row.contrast < row.threshold);
