@@ -19,8 +19,8 @@ export function createRouter({ config, policy, delivery, ledger, history, state,
   }
   const measurable = facts => facts.media && (facts.distribution || facts.international) && !facts.shared && !facts.live && !facts.scheduler && !facts.relaySource;
   function chooseStart(raw) {
-    const session = delivery.current(), representation = delivery.get(raw);
-    if (!session || representation?.cid !== session.cid || representation.kind !== 'video' || session.startChecked) return;
+    const representation = delivery.get(raw), session = delivery.session(representation?.cid);
+    if (representation?.kind !== 'video' || session.startChecked) return;
     session.startChecked = true;
     const facts = policy().describe(raw), epoch = ledger.epoch();
     if (!config().startOnBest || config().selection !== 'auto' || !measurable(facts) || session.activeEpoch === epoch && session.activeHost) return;
@@ -54,8 +54,8 @@ export function createRouter({ config, policy, delivery, ledger, history, state,
     return { original: raw, url, changed: url !== raw, reason: 'selected-route' };
   }
   function planRoute(raw, { range = '' } = {}) {
-    const session = delivery.current(), representation = delivery.get(raw), facts = policy().describe(raw);
-    if (config().selection === 'auto' && session && representation?.cid === session.cid && measurable(facts)) {
+    const representation = delivery.get(raw), session = delivery.session(representation?.cid), facts = policy().describe(raw);
+    if (config().selection === 'auto' && session && measurable(facts)) {
       const row = ledger.retained(session.cid), fragment = row.fragments.get(ledger.fragmentKey(raw, range));
       let host = fragment?.host || (session.activeEpoch === ledger.epoch() ? session.activeHost : null);
       if (fragment?.failedHosts.size) {
@@ -71,7 +71,7 @@ export function createRouter({ config, policy, delivery, ledger, history, state,
     return config().selection === 'fixed' && measurable(facts) && planFixed(raw, range, facts, representation) || policy().route(raw);
   }
   function route(raw, context) {
-    leaveFailedStart(delivery.current()); reportFixed(delivery.current()); chooseStart(raw);
+    leaveFailedStart(delivery.session(delivery.cidOf(raw))); reportFixed(delivery.current()); chooseStart(raw);
     const result = planRoute(raw, context);
     if (result.changed) record([result], 'segment');
     return result.url;

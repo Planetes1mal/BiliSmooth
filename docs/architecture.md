@@ -13,6 +13,7 @@ The rules that span modules and the contract between the playback core and the U
 
 ## Boundaries
 
+- One page can load several videos at once: a recommendation card under the pointer and the next episode have their own manifests and Ranges. The current video is the one the watched player plays, held for its media generation by the ledger: the first media file requested after the player's media changed, until another requested video matches `player.duration` (within `SAME_VIDEO_SECONDS`) and this one does not. A Range of the new video already in flight when the player changes is taken over with it. Other videos are routed by their own record; they never race, never end a race, and count in no speed, host or byte figure. Their completed Ranges and errors still feed regional history; a preview the page aborts is no host failure.
 - The kernel alone decides measurement, racing, request targets and recovery for the current video. The session observes playback and accounts transfers; it never routes. `network-probe.js` returns measurements and never picks a target. The UIs read state and send whitelisted commands.
 - Every module receives its collaborators as arguments (`scope`, `document`, clocks, sibling modules). No core module reads a `BiliSmooth*` global; the tests pass a fake `scope` and never run a VM.
 - Two clocks, both taken from `scope`: `performance.now()` orders events and measures durations; `Date.now()` stamps records, logs and persisted history.
@@ -33,7 +34,7 @@ The rules that span modules and the contract between the playback core and the U
 
 ## Evidence
 
-- Unknown values stay unknown (`null`, shown as —); no value is invented or repeated from an older sample. A speed chart marks a gap in the data with a dashed line, which is not data. Speed is video bytes over wall time across the observed part of the last 3 s, observed idle zeros included, so a value appears before 3 s have passed; it is unknown before the first transfer and after an observation gap; a transfer counts only for the current media generation and network epoch.
+- Unknown values stay unknown (`null`, shown as —); no value is invented or repeated from an older sample. A speed chart marks a gap in the data with a dashed line, which is not data. Speed is video bytes over wall time across the observed part of the last 3 s, observed idle zeros included, so a value appears before 3 s have passed; it is unknown before the first transfer and after an observation gap; a transfer counts only for the current video, media generation and network epoch.
 - "Smooth" requires recent, visible, healthy frame evidence. Region locks, unavailable videos and paid-only videos are read from data already on the page, add no requests, and are never shown as buffering or stalls. `-404` alone does not prove deletion or a region lock.
 - A stall episode counts observed buffering or frozen time only; seeking and gaps between observations are kept apart. Recovery needs 2 s of healthy frames.
 - Diagnostics exports keep hosts, times and Ranges. They never contain signed URLs, cookies, page titles or page text; `videoMeta` is for the UI only.

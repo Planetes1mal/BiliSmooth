@@ -2,21 +2,29 @@ export function createTransferAccounting({ now, wallNow, catalog, speed, startup
   const requests = new Map();
   const counters = { switches: 0, bytes: 0, videoBytes: 0, audioBytes: 0 };
   let actualHost = null, requestedHost = null, audioHost = null, lastTransferAt = 0;
+  function begun(entry) {
+    const track = catalog.request(entry.originalUrl) || catalog.request(entry.url);
+    if (track?.kind === 'video' || track?.kind === 'muxed') requestedHost = entry.host || hostOf(entry.url);
+    if (track) startup.mark('firstMediaRequestAt');
+  }
   function onRequest(event) {
-    const track = catalog.request(event.originalUrl) || catalog.request(event.url), { mediaGeneration, networkEpoch } = context();
+    const track = catalog.get(event.originalUrl) || catalog.get(event.url), { mediaGeneration, networkEpoch } = context();
     const entry = { ...event, track, previousBytes: 0, previousAt: event.startedAt ?? now(), lastByteAt: null, finished: false, epoch: networkEpoch, generation: mediaGeneration };
     requests.set(event.id, entry);
     while (requests.size > 256) requests.delete(requests.keys().next().value);
-    if (track?.kind === 'video' || track?.kind === 'muxed') requestedHost = event.host || hostOf(event.url);
-    if (track) startup.mark('firstMediaRequestAt');
+    if (event.playing !== false) begun(entry);
     log('request', { id: event.id, at: event.at, host: event.host, transport: event.transport, kind: track?.kind });
+  }
+  function onAdopted(id) {
+    const entry = requests.get(id);
+    if (entry) { entry.generation = context().mediaGeneration; begun(entry); }
   }
   function onTransfer(event) {
     const entry = requests.get(event.id); if (!entry) return;
     const { mediaGeneration, networkEpoch, recording, observing } = context();
     const at = now(), bytes = Math.max(entry.previousBytes, Number(event.bytes) || 0), delta = bytes - entry.previousBytes;
     const responseHost = hostOf(event.responseUrl), success = event.status >= 200 && event.status < 300;
-    const current = entry.generation === mediaGeneration && entry.epoch === networkEpoch;
+    const current = event.playing !== false && entry.generation === mediaGeneration && entry.epoch === networkEpoch;
     if (success && entry.track && current) { startup.mark('firstResponseAt'); if (delta > 0) startup.mark('firstValidByteAt'); }
     if (delta > 0 && success && current) {
       counters.bytes += delta;
@@ -41,7 +49,7 @@ export function createTransferAccounting({ now, wallNow, catalog, speed, startup
       ...(/^media-\d+$/.test(row.id || '') ? { id: row.id } : {}), host: row.host, transport: row.transport, kind: row.track?.kind || 'unknown', bytes: row.previousBytes,
       ageMs: Math.max(0, now() - row.startedAt), idleMs: Math.max(0, now() - (row.lastByteAt ?? row.startedAt)), networkEpoch: row.epoch }));
   }
-  return { onRequest, onTransfer, pending, noteSwitch() { counters.switches++; },
+  return { onRequest, onAdopted, onTransfer, pending, noteSwitch() { counters.switches++; },
     hosts: () => ({ actualHost, requestedHost, audioHost }), lastTransferAt: () => lastTransferAt,
     resetHosts() { actualHost = requestedHost = audioHost = null; },
     counters: () => ({ ...counters }), resetCounters() { for (const key of Object.keys(counters)) counters[key] = 0; lastTransferAt = 0; } };

@@ -43,13 +43,13 @@ export function create(options = {}) {
     if (videoId === id) videoId = null;
     if (audioId === id) audioId = null;
   }
-  function record(item, kind, index) {
+  function record(item, kind, index, duration) {
     if (!item || typeof item !== 'object') return null;
     const urls = urlsOf(item); if (!urls.length) return null;
     const id = item.id ?? item.order ?? index;
     const resourceId = 'media-' + fingerprint([kind, id, item.codecid ?? item.codec_id ?? '', item.codecs ?? '', ...urls].join('\n'));
     const track = Object.freeze({ resourceId, kind, id, url: urls[0], urls: Object.freeze(urls),
-      width: positive(item.width), height: positive(item.height), fps: frameRate(item.frameRate ?? item.frame_rate),
+      width: positive(item.width), height: positive(item.height), fps: frameRate(item.frameRate ?? item.frame_rate), duration,
       bandwidth: positive(item.bandwidth), codecs: String(item.codecs || ''), codecId: item.codecid ?? item.codec_id ?? null });
     records.delete(resourceId); records.set(resourceId, track);
     for (const raw of urls) for (const alias of aliasesOf(raw)) aliases.set(alias, resourceId);
@@ -63,23 +63,23 @@ export function create(options = {}) {
     if (!payload || typeof payload !== 'object') return [];
     const pending = [{ value: payload, depth: 0 }], visited = new Set(), found = new Set();
     let remaining = MAX_INPUT_TRACKS;
-    function add(items, kind) {
+    function add(items, kind, duration) {
       if (!Array.isArray(items)) return;
       for (let index = 0; index < items.length && remaining > 0; index++, remaining--) {
-        const track = record(items[index], kind, index); if (track) found.add(track.resourceId);
+        const track = record(items[index], kind, index, duration); if (track) found.add(track.resourceId);
       }
     }
     while (pending.length && visited.size < MAX_CONTAINERS) {
       const { value, depth } = pending.shift();
       if (!value || typeof value !== 'object' || visited.has(value)) continue;
       visited.add(value);
-      const dash = value.dash;
+      const dash = value.dash, duration = positive(value.timelength) / 1000 || positive(dash?.duration);
       if (dash && typeof dash === 'object') {
-        add(dash.video, 'video'); add(dash.audio, 'audio');
-        if (dash.dolby?.audio) add(Array.isArray(dash.dolby.audio) ? dash.dolby.audio : [dash.dolby.audio], 'audio');
-        if (dash.flac?.audio) add(Array.isArray(dash.flac.audio) ? dash.flac.audio : [dash.flac.audio], 'audio');
+        add(dash.video, 'video', duration); add(dash.audio, 'audio', duration);
+        if (dash.dolby?.audio) add(Array.isArray(dash.dolby.audio) ? dash.dolby.audio : [dash.dolby.audio], 'audio', duration);
+        if (dash.flac?.audio) add(Array.isArray(dash.flac.audio) ? dash.flac.audio : [dash.flac.audio], 'audio', duration);
       }
-      add(value.durl, 'muxed');
+      add(value.durl, 'muxed', duration);
       if (depth < 20) for (const key of containerKeys) if (value[key] && typeof value[key] === 'object') pending.push({ value: value[key], depth: depth + 1 });
     }
     return [...found].map(id => records.get(id)).filter(Boolean);

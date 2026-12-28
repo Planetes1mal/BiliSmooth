@@ -69,7 +69,7 @@ test('The catalog keeps signatures only in memory and exposes no preparation or 
   catalog.collect({ dash: { video: [video(1)] } }); catalog.request(url(1)); assert.ok(catalog.get(url(1)).url.includes('PRIVATE_1')); assert.ok(!catalog.get(url(1)).resourceId.includes('PRIVATE'));
 });
 
-test('delivery sessions retain native signatures, derive only UPOS mirrors and remember requested video demand', () => {
+test('delivery sessions retain native signatures, derive only UPOS mirrors and report the last requested video bitrate', () => {
   const cosov = 'upos-sz-mirrorcosov.bilivideo.com', akamai = 'upos-hz-mirrorakam.akamaized.net', mirror = 'upos-tf-all-hw.bilivideo.com';
   const issued = (host, file, sign) => `https://${host}/upgcxcode/05/91/${file}?os=${host === akamai ? 'akam' : 'cosovbv'}&sign=${sign}%2Bprivate`;
   const rows = [[7, 'avc1.640033', 30064, 4000000, cosov], [12, 'hev1.2.4.L153', 30080, 8000000, cosov], [13, 'av01.0.12M.10', 30120, 9000000, akamai]];
@@ -88,10 +88,10 @@ test('delivery sessions retain native signatures, derive only UPOS mirrors and r
     assert.equal(delivery.addressForHost(item.baseUrl, mirror), derived); assert.equal(delivery.get(derived), rep);
     assert.equal(delivery.addressForHost(item.baseUrl, 'upos-sz-mirrorakam.akamaized.net'), null);
   }
-  delivery.request(videos[0].baseUrl); delivery.request(audio.baseUrl); assert.equal(delivery.snapshot().requiredBps, 9000000);
+  delivery.request(videos[0].baseUrl); delivery.request(audio.baseUrl); assert.equal(delivery.snapshot().requiredBps, 4000000);
   const refreshed = structuredClone(payload); refreshed.data.dash.video[2].backupUrl[0] += '&deadline=456';
   delivery.collect(refreshed); assert.equal(delivery.addressForHost(videos[2].baseUrl, cosov), refreshed.data.dash.video[2].backupUrl[0]);
-  assert.equal(delivery.snapshot().requiredBps, 9000000); assert.equal(JSON.stringify(payload), before);
+  assert.equal(delivery.snapshot().requiredBps, 4000000); assert.equal(JSON.stringify(payload), before);
   assert.doesNotMatch(JSON.stringify(delivery.snapshot()), /https?:|private|sign=|deadline=/);
   const onlyAkamai = Delivery.create(); onlyAkamai.collect({ dash: { video: [{ ...videos[2], backupUrl: [] }] } });
   assert.equal(onlyAkamai.addressForHost(videos[2].baseUrl, mirror), null, 'Akamai signatures never seed mirror addresses');
@@ -154,11 +154,11 @@ test('complete video XHR samples expose conservative rates, first-byte timing an
   const initial = h.api.getDiagnostics().session.hosts[0];
   assert.equal(initial.goodputBps, 524288); assert.equal(initial.ttfbMedianMs, 100);
   assert.deepEqual(JSON.parse(JSON.stringify(initial.lastFragment)), { range: 'bytes=0-131071', firstByteMs: 100, elapsedMs: 2000, completedAt: 102000 });
-  const next = media(42242147914); h.scope.__playinfo__ = payload(next);
+  const next = media(42242147914); h.scope.__playinfo__ = payload(next); h.video.emit('emptied');
   const xhr = h.request(next); h.advance(500); xhr.progress(32768); h.advance(500); xhr.complete(65536);
   const current = h.api.getDiagnostics().session; assert.equal(current.hosts[0].goodputBps, null);
   assert.equal(current.cid, '42242147914'); assert.equal(current.hosts[0].ttfbMedianMs, 500);
-  h.request(raw); assert.equal(h.api.getDiagnostics().session.hosts[0].goodputBps, 524288);
+  h.video.emit('emptied'); h.request(raw); assert.equal(h.api.getDiagnostics().session.hosts[0].goodputBps, 524288);
   assert.doesNotMatch(JSON.stringify(h.api.getDiagnostics()), /PRIVATE|sign=|https?:/); h.close();
 
 });
