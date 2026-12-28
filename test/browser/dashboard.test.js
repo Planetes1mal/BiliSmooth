@@ -32,7 +32,7 @@ function install({ version, state, config, tabs }) {
   };
   const noop = { addListener() {} };
   window.chrome = {
-    runtime: { id: 'fixture', getManifest: () => ({ version }), onMessage: noop,
+    runtime: { id: 'fixture', getManifest: () => ({ version }), onMessage: { addListener: fn => { fx.receive = fn; } },
       async sendMessage(message) {
         fx.calls.push(clone(message));
         if (message.action === 'patch') { await fx.hold; Object.assign(fx.config, message.patch); }
@@ -44,6 +44,7 @@ function install({ version, state, config, tabs }) {
         fx.calls.push({ tabId, ...clone(message) });
         if (fx.silent) return undefined;
         if (fx.tabs.find(tab => tab.id === tabId)?.unreachable) throw Error('Could not establish connection. Receiving end does not exist.');
+        if (fx.tabs.find(tab => tab.id === tabId)?.frozen) await new Promise(() => {});
         await fx.tabHold;
         if (['config', 'applyRoute', 'reload'].includes(message.action) && fx.failConfig) return { ok: false, error: 'settings-save-failed' };
         if (message.action === 'config') Object.assign(fx.config, message.patch);
@@ -331,5 +332,26 @@ describe('dashboard', { concurrency: 8 }, () => {
     }, level);
     assert.equal(await slides(true), 0, 'a flat line');
     assert.ok(await slides(false) > 0, 'a changing line');
+  });
+
+  test('a reloaded video tab connects when its page asks for the settings, not at the next poll', async t => {
+    const page = await open(t, { tabs: [{ id: 41, windowId: 1, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/', status: 'loading', unreachable: true }], expect: 'no-response' });
+    const waited = await page.evaluate(async () => {
+      const polls = () => fx.calls.filter(call => call.action === 'state').length, count = polls();
+      while (polls() === count) await new Promise(resolve => setTimeout(resolve, 5));
+      await new Promise(resolve => setTimeout(resolve, 50));
+      fx.tabs[0].unreachable = false; const asked = performance.now(), message = { channel: 'bilismooth-settings', action: 'read' };
+      fx.receive(message, { id: 'fixture', tab: { id: 42 } }, () => {}); await new Promise(resolve => setTimeout(resolve, 100));
+      const other = BiliSmoothView.status();
+      fx.receive(message, { id: 'fixture', tab: { id: 41 } }, () => {});
+      while (BiliSmoothView.status() !== 'connected') await new Promise(resolve => setTimeout(resolve, 5));
+      return { other, ms: performance.now() - asked };
+    });
+    assert.equal(waited.other, 'no-response', 'another tab does not trigger it');
+    assert.ok(waited.ms < 700, `connected after ${Math.round(waited.ms)} ms`);
+  });
+
+  test('a video tab that never answers is reported instead of connecting without end', async t => {
+    await open(t, { tabs: [{ id: 41, windowId: 1, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/', frozen: true }], expect: 'no-response' });
   });
 });
