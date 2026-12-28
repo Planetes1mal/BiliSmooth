@@ -276,16 +276,28 @@ test('startup automatic comparison respects user pause, visibility and configura
   }
 });
 
-test('after playback starts, paused, seeking, hidden and stale observations cannot trigger comparisons', async () => {
+test('after playback starts, paused, hidden and stale observations cannot trigger comparisons', async () => {
   for (const [name, mutate] of [
     ['user pause', h => { h.video.paused = true; h.video.emit('pause'); }],
-    ['active seek', h => { h.video.seeking = true; h.video.emit('seeking'); }],
     ['hidden document', h => { h.document.hidden = true; h.document.emit('visibilitychange'); }],
     ['old observation', h => { h.stopObservations(); h.advance(2000, { move: false }); }]
   ]) {
     const h = harness({ rvfc: true }); h.advance(2000, { frames: true }); h.buffer(0); mutate(h);
     h.request(); h.advance(2500, { move: false }); await h.flush();
     assert.equal(h.pending.length, 0, name); h.close();
+  }
+});
+
+test('a seek that waits for a silent Range is rescued, a Range from before the seek is not and quick seeks start nothing', async () => {
+  for (const scenario of ['requested after the seek', 'requested before the seek', 'seek after seek']) {
+    const h = harness({ rvfc: true }); h.advance(2000, { frames: true }); let retry;
+    const seek = () => { h.video.seeking = true; h.video.emit('seeking'); h.buffer(0); }, get = () => h.request(media(), undefined, () => { retry = h.request(); });
+    if (scenario === 'requested before the seek') { get(); h.advance(500, { move: false }); seek(); }
+    else for (let i = 0; i < (scenario === 'seek after seek' ? 5 : 1); i++) { if (i) h.advance(800, { move: false }); seek(); get().cancel(); get(); }
+    h.advance(scenario === 'seek after seek' ? 800 : 1250, { move: false }); await h.flush();
+    assert.equal(h.pending.length, scenario === 'requested after the seek' ? 2 : 0, scenario);
+    if (h.pending.length) { await h.deliver(h.pending[0]); assert.equal(new URL(retry.url).hostname, new URL(h.pending[0].url).hostname); assert.equal(h.api.getState().counters.stalls, 0, 'a seek is still no stall'); }
+    h.close();
   }
 });
 
