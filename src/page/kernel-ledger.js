@@ -93,11 +93,11 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
             && request.mediaGeneration === requestGeneration() && request.player === player && event.elapsedMs >= C.NO_RESPONSE_MS
             && (playbackEvidence()?.startupPending || !player?.seeking && !player?.paused);
         if (failed) {
-          fragmentState(retained(request.cid), key).failedHosts.add(event.host);
-          if (request.representationKind === 'video') noteHostFailure(request, event.host);
+          fragmentState(retained(request.cid), key).failedHosts.add(request.host);
+          if (request.representationKind === 'video') noteHostFailure(request, request.host);
         } else if (event.complete) {
           retained(request.cid).fragments.delete(key);
-          onFragmentComplete(key, event.host);
+          onFragmentComplete(key, request.host);
           const { rated } = retained(request.cid);
           if (request.representationKind === 'video' && request.transport === 'xhr' && !rated.has(key)) {
             rated.add(key); recordHostSpeed({ host: request.host, bytes: event.bytes, firstByteMs: event.firstByteMs, elapsedMs: event.elapsedMs });
@@ -106,7 +106,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
       }
       let meter = measurements.get(request.cid);
       if (!meter) { meter = createThroughput(); measurements.set(request.cid, meter); }
-      meter.record({ host: event.host, kind: request.representationKind, transport: request.transport,
+      meter.record({ host: request.host, kind: request.representationKind, transport: request.transport,
         range: /^bytes=\d+-\d*$/.test(request.range) ? request.range : '', bytes: event.bytes, elapsedMs: event.elapsedMs,
         firstByteMs: event.firstByteMs, completedAt: event.completedAt, hidden: event.hiddenOverlap,
         outcome: event.complete ? event.outcome : 'incomplete', bandwidth: delivery.get(request.originalUrl)?.bandwidth || 0 });
