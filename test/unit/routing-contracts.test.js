@@ -29,6 +29,15 @@ test('a media file is recognized by its path, whatever its query or fragment hol
   for (const other of ['data:application/wasm;base64,AGFz/bQEA', `https://${A}/?file=/123-1-30080.m4s`, '']) assert.equal(delivery.get(other), null, other);
 });
 
+test('addresses are kept for the last eight videos and the playing one; a new manifest brings an older video back', () => {
+  const delivery = createDeliverySession(), file = cid => `https://${A}/upgcxcode/21/${cid}-1-30080.m4s?token=1`;
+  const collect = cid => delivery.collect({ data: { dash: { video: [{ id: 80, baseUrl: file(cid), backupUrl: [] }] } } });
+  collect(100); delivery.play('100'); for (let cid = 101; cid <= 112; cid++) collect(cid);
+  assert.ok(delivery.get(file(100)), 'the playing video'); assert.ok(delivery.get(file(105)) && delivery.get(file(112)), 'recent videos');
+  assert.equal(delivery.get(file(104)), null, 'an older video'); const session = delivery.session('104');
+  collect(104); assert.ok(delivery.get(file(104))); assert.equal(delivery.session('104'), session, 'its record stays');
+});
+
 test('user servers accept UPOS and bcache hosts only, never shared ones, and stay a short saved list', () => {
   const bcache = 'cn-jxnc-cmcc-bcache-06.bilivideo.com', describe = policy.createPolicy().describe;
   for (const host of [bcache, 'CN-HK-EQ-BCACHE-01.bilivideo.cn', 'upos-sz-mirrorcos.bilivideo.net', 'https://upos-sz-mirrorcustom.bilivideo.com/']) {
