@@ -15,6 +15,6 @@ test('a missing browser stops a check before it takes a label', async t => {
   const result = spawnSync(process.execPath, ['scripts/check.mjs', 'xhr', `--label=${label}`],
     { cwd: root, encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsers } });
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /npx playwright install chromium/);
+  assert.match(result.stderr, /Playwright's Chromium is missing, so nothing was run/);
   assert.equal(existsSync(evidence), false);
 });
