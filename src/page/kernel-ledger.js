@@ -30,6 +30,16 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
     row.failures.push({ host, at });
     recordHostFailure(host, at);
   }
+  const bounds = range => /^bytes=(\d+)-(\d+)$/.exec(range)?.slice(1).map(Number);
+  function fromCache(request, firstByteMs) {
+    if (request.representationKind !== 'video') return false;
+    if (firstByteMs !== null && firstByteMs < C.CACHED_FIRST_BYTE_MS) return true;
+    const asked = bounds(request.range);
+    return !!asked && retained(request.cid).races.some(race => {
+      const [start, end] = bounds(race.range);
+      return race.track === 'video' && race.contenders.includes(request.host) && start <= asked[1] && end >= asked[0];
+    });
+  }
   function clearMediaRequests() { mediaRequests.clear(); recentFragments.clear(); }
   const playing = request => request.fileCid === null || request.fileCid === playingCid;
   function play(cid) {
@@ -81,6 +91,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
       transport: request.transport, method: request.method, range: request.range, startedAt: request.startedAt,
       elapsedMs: Math.max(0, now() - request.startedAt), bytes: 0, complete: false, playing: playing(request), ...detail };
     emit(event);
+    if (type === 'transfer') request.cached = fromCache(request, event.firstByteMs);
     if (mediaRequests.has(request.id)) {
       if (event.bytes > request.bytes) request.lastByteAt = request.silentSince = now();
       request.bytes = event.bytes; request.firstByteAt = event.firstByteAt; request.hiddenOverlap = event.hiddenOverlap;
@@ -104,9 +115,9 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
           if (request.representationKind === 'video') noteHostFailure(request, request.host);
         } else if (event.complete) {
           retained(request.cid).fragments.delete(key);
-          onFragmentComplete(key, request.host);
+          onFragmentComplete(key, request.host, request.cached);
           const { rated } = retained(request.cid);
-          if (request.representationKind === 'video' && request.transport === 'xhr' && !rated.has(key)) {
+          if (request.representationKind === 'video' && request.transport === 'xhr' && !request.cached && !rated.has(key)) {
             rated.add(key); recordHostSpeed({ host: request.host, bytes: event.bytes, firstByteMs: event.firstByteMs, elapsedMs: event.elapsedMs });
           }
         }
@@ -115,7 +126,7 @@ export function createLedger({ delivery, now, wallNow, document, emit, hostOf, a
       if (!meter) { meter = createThroughput(); measurements.set(request.cid, meter); }
       meter.record({ host: request.host, kind: request.representationKind, transport: request.transport,
         range: /^bytes=\d+-\d*$/.test(request.range) ? request.range : '', bytes: event.bytes, elapsedMs: event.elapsedMs,
-        firstByteMs: event.firstByteMs, completedAt: event.completedAt, hidden: event.hiddenOverlap,
+        firstByteMs: event.firstByteMs, completedAt: event.completedAt, hidden: event.hiddenOverlap || request.cached,
         outcome: event.complete ? event.outcome : 'incomplete', bandwidth: delivery.get(request.originalUrl)?.bandwidth || 0 });
     }
     afterChange();

@@ -156,7 +156,7 @@ test('a request just sent is judged by what its host measured, not as a silent o
 });
 
 test('a video that left a faster server tries it with one ordinary Range from a full buffer and follows it only when it is fast again', async () => {
-  for (const scenario of ['fast again', 'still silent', 'slower now', 'low buffer']) {
+  for (const scenario of ['fast again', 'still silent', 'slower now', 'from the cache', 'low buffer']) {
     const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking'); let at = 0, retry;
     const next = (buffer = 40) => { h.buffer(buffer); const range = `bytes=${at * 1048576}-${++at * 1048576 - 1}`; return h.request(media(), range, () => { retry = h.request(media(), range); }); };
     const finish = (xhr, ms) => { h.advance(ms, { move: false }); xhr.progress(1048576); xhr.complete(1048576); return new URL(xhr.url).hostname; };
@@ -166,6 +166,10 @@ test('a video that left a faster server tries it with one ordinary Range from a 
     assert.equal(new URL(trial.url).hostname, scenario === 'low buffer' ? B : A, scenario);
     if (scenario === 'low buffer') {
       assert.equal(races, 4, 'the slower server falls short'); assert.ok(h.pending.slice(2).some(item => new URL(item.url).hostname === A), 'with little buffer the faster server joins the next comparison'); h.close(); continue;
+    }
+    if (scenario === 'from the cache') {
+      finish(trial, 5); assert.equal(new URL(next().url).hostname, A, 'the next Range tries the server again');
+      assert.equal(h.kernel.getState().session.switchCount, 1, 'a Range from the cache says nothing about its server'); h.close(); continue;
     }
     if (scenario === 'still silent') { retry = null; h.advance(1250, { move: false }); assert.equal(new URL(retry.url).hostname, B, 'the Range goes back after a second of silence'); finish(retry, 500); }
     else finish(trial, scenario === 'fast again' ? 300 : 900);

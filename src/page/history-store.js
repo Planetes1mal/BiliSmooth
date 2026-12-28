@@ -35,6 +35,6 @@ export function createHistoryStore({ root, json, wallNow }) {
   }
   const fresh = method => (...args) => { read(); return rows[method](...args); };
   const history = { recordRace: fresh('recordRace'), recordPlayback: fresh('recordPlayback'), recordFailure: fresh('recordFailure'),
-    challengers: fresh('challengers'), startHost: fresh('startHost'), clear: fresh('clear') };
+    averageBps: fresh('averageBps'), challengers: fresh('challengers'), startHost: fresh('startHost'), clear: fresh('clear') };
   return { history, save, key };
 }

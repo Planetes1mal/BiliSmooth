@@ -52,7 +52,8 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const measurable = request.completedAt || request.bytes >= C.STUCK_LOADED_MIN_BYTES || now() - (request.firstByteAt ?? Infinity) >= C.STUCK_TRANSFER_MIN_MS;
     const currentRate = silent() ? 0 : !measurable && trigger !== 'errors' && sustained || request.bytes * 8000 / ((request.completedAt || now()) - request.startedAt) || (request.completedAt ? sustained : 0);
     const rate = Math.min(currentRate, measured?.recentBps ?? Infinity);
-    const currentMs = rate > 0 ? (end - start + 1) * 8000 / rate : Infinity;
+    const currentBps = request.cached ? Math.min(rate, history.averageBps(currentHost) || Infinity) : rate;
+    const currentMs = currentBps > 0 ? (end - start + 1) * 8000 / currentBps : Infinity;
     const record = { at, networkEpoch: epoch, currentHost, requestId: request.id, track: audio ? 'audio' : 'video', trigger, stalled, range: `bytes=${start}-${end}`, contenders: targets.map(target => target.host),
       currentMs: Number.isFinite(currentMs) ? currentMs : null, verdict: null, winner: null, runnerUp: null, samples: [], switched: false };
     row.races.push(record); if (row.races.length > C.RACES_KEPT) row.races.shift();

@@ -16,7 +16,7 @@ export function createReturnPath({ document, config, delivery, ledger, router, p
     return delivery.candidates(raw).filter(host => host !== current && !(wallNow() < rests.get(host)?.until) && known(host) >= speed * C.RACE_SPEEDUP
       && (speedOf(cid, host) || delivery.issuedHosts(raw).includes(host))).sort((a, b) => known(b) - known(a))[0] || null;
   }
-  function onFragmentComplete(key, host) { if (trial?.key === key) { trial.done = host === trial.host; trial.over = !trial.done; } }
+  function onFragmentComplete(key, host, cached) { if (trial?.key === key) { trial.done = host === trial.host && !cached; trial.over = !trial.done; } }
   function settle(session) {
     const { cid, host, from, raw, range, epoch, done, over, at } = trial, row = ledger.retained(cid);
     if (!done && !over && wallNow() - at < C.RETURN_REST_MS) return;
