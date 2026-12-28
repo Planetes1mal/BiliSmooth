@@ -156,6 +156,21 @@ test('a stuck audio Range is compared and retried once on the winner without mov
   }
 });
 
+test('audio and video silent on one host are both moved by one comparison, whichever went silent first', async () => {
+  for (const first of ['together', 'audio first', 'video still arriving']) {
+    const h = harness({ initial: preparing }), moved = {}; h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
+    const sound = 'bytes=1729-67208', get = (raw, range, name) => h.request(raw, range, () => { moved[name] = h.request(raw, range); });
+    const picture = get(media(), undefined, 'video'); get(audio(A), sound, 'audio');
+    h.advance(100, { move: false }); if (first === 'audio first') { h.advance(500, { move: false }); picture.progress(700000); }
+    if (first === 'video still arriving') { for (let i = 1; i < 10; i++) { h.advance(100, { move: false }); picture.progress(i * 100000); } assert.equal(h.pending.length, 2, first); assert.equal(h.kernel.getState().session.lastRace.track, 'audio'); h.close(); continue; }
+    h.advance(1750, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, first); assert.equal(h.kernel.getState().session.lastRace.track, 'video', first);
+    h.advance(200, { move: false }); await h.deliver(h.pending[0]); h.advance(250, { move: false }); await h.flush();
+    const winner = new URL(h.pending[0].url).hostname;
+    assert.deepEqual([moved.video, moved.audio].map(xhr => xhr && new URL(xhr.url).hostname), [winner, winner], first);
+    assert.equal(h.pending.length, 2, first + ': no second comparison'); assert.equal(h.kernel.getState().session.switchCount, 1); h.close();
+  }
+});
+
 test('a retry the player sends inside its timeout callback confirms the synthetic timeout', async () => {
   const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
   let retry; h.request(media(), 'bytes=0-1048575', () => { retry = h.request(); });
