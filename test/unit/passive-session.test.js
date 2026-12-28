@@ -18,7 +18,7 @@ function harness(options = {}) {
     video.cancelVideoFrameCallback = id => callbacks.delete(id);
   }
   let players = options.noPlayer ? [] : [video];
-  const document = emitter({ readyState: 'complete', hidden: false, querySelectorAll: () => players });
+  const document = emitter({ readyState: 'complete', hidden: false, getElementsByTagName: () => players });
   class LocalDate extends Date { static now() { return clock; } }
   const scope = emitter({ URL, JSON: { parse: JSON.parse, stringify: JSON.stringify }, console, Date: LocalDate,
     performance: { now: () => clock }, document, navigator: { connection: options.noConnection ? undefined : emitter({ ...options.connection }) },
@@ -42,7 +42,7 @@ function harness(options = {}) {
 
 test('compact snapshot reads cached observations and delivery flags without constructing session records', () => {
   const h = harness();
-  h.document.querySelectorAll = () => { throw Error('compact view must not scan DOM'); };
+  h.document.getElementsByTagName = () => { throw Error('compact view must not scan DOM'); };
   Object.defineProperty(h.kernelState, 'session', { get() { throw Error('compact view must not copy session records'); } });
   const view = h.api.getViewState();
   assert.equal(view.media.present, true); assert.equal(view.bufferWallSeconds, 14.5);
