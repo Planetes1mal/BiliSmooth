@@ -106,7 +106,8 @@ export function createChart(svg, { fill = false, dot = true, motion }) {
     stop();
     if (!measure()) return;
     const engine = globalThis.BiliSmoothMotion;
-    if (!engine || !motion() || shift < 1 || shift > 3 || previous.length !== values.length) { draw(values); return; }
+    const flat = new Set(values.concat(previous).filter(finite)).size < 2;
+    if (!engine || !motion() || flat || shift < 1 || shift > 3 || previous.length !== values.length) { draw(values); return; }
     draw(previous.slice(0, shift).concat(values));
     const animation = engine.animate(group, { transform: ['translateX(0px)', `translateX(${-stepOf() * shift}px)`] }, { duration: 1, ease: 'linear' });
     sliding = animation;

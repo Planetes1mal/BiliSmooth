@@ -322,6 +322,18 @@ describe('dashboard', { concurrency: 8 }, () => {
     await waitSent(page, 1, 'clearEvents');
   });
 
+  test('the speed chart slides only while the speed changes', async t => {
+    const page = await open(t, { reducedMotion: 'no-preference', prepare: () => { const animate = Element.prototype.animate; window.slides = 0;
+      Element.prototype.animate = function (...args) { if (this.localName === 'g') slides++; return animate.apply(this, args); }; } });
+    const slides = level => page.evaluate(async level => {
+      const push = () => { fx.state.speedSamples = Array.from({ length: 60 }, (_, i) => ({ at: Date.now() - (59 - i) * 1000, mbps: level ? 5 : 5 + i % 7 })); };
+      push(); const timer = setInterval(push, 200); await new Promise(resolve => setTimeout(resolve, 2600)); const before = window.slides;
+      await new Promise(resolve => setTimeout(resolve, 2600)); clearInterval(timer); return window.slides - before;
+    }, level);
+    assert.equal(await slides(true), 0, 'a flat line');
+    assert.ok(await slides(false) > 0, 'a changing line');
+  });
+
   test('a reloaded video tab connects when its page asks for the settings, not at the next poll', async t => {
     const page = await open(t, { tabs: [{ id: 41, windowId: 1, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/', status: 'loading', unreachable: true }], expect: 'no-response' });
     const waited = await page.evaluate(async () => {
