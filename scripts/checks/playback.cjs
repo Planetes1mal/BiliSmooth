@@ -277,7 +277,7 @@ async function observeVariant(directory, extension, variant, authState) {
   } catch (error) { run.fatal = error.stack || String(error); }
   finally {
     if (context) await (closing || context.close());
-    if (removeProfile) run.profileRemoved = await removeProfile();
+    if (removeProfile) run.profileRemoved = await removeProfile(); else await fs.rm(profile, { recursive: true, force: true, maxRetries: 3 });
     run.finishedAt = new Date().toISOString();
     run.status = run.interrupted ? 'failed-harness' : run.blocker ? 'blocked' : run.candidateError ? 'failed-candidate' : run.fatal ? 'failed-harness'
       : combinedStatus(report.phases.filter(phase => phase.variant === variant.name).map(phase => phase.status));
@@ -287,7 +287,6 @@ async function observeVariant(directory, extension, variant, authState) {
 (async () => {
   await fs.mkdir(local.tmp, { recursive: true });
   const directory = await fs.mkdtemp(path.join(local.tmp, `playback-${expectedVersion}-`));
-  report.workDirectory = path.relative(root, directory).replaceAll('\\', '/');
   const extension = path.join(directory, 'extension');
   try {
     const authState = authenticatedRun ? { cookies: await requireLoginCookies() } : null;
@@ -310,4 +309,5 @@ async function observeVariant(directory, extension, variant, authState) {
   const output = path.join(evidence, `playback-${expectedVersion}.json`);
   await fs.writeFile(output, JSON.stringify(redactReportUrls(report), null, 2)); console.log(JSON.stringify({ report: output, status: report.status, exitCode: report.exitCode }));
   process.exitCode = report.exitCode;
+  if (!report.runs.some(run => run.profileRemoved === false)) await fs.rm(directory, { recursive: true, force: true, maxRetries: 3 });
 })().catch(error => { console.error(error); process.exitCode = 1; });

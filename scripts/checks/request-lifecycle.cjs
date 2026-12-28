@@ -228,6 +228,7 @@ async function qualityFixture(context) {
   } catch (error) { fatal = error.stack || String(error); check('native lifecycle execution completed', false, fatal); }
   finally {
     if (context) await context.close();
+    await fs.rm(profile, { recursive: true, force: true, maxRetries: 3 });
     const report = { version: expectedVersion, generatedAt: new Date().toISOString(), passed: checks.every(item => item.passed), allIntendedScenariosVerified: checks.every(item => item.passed) && hiddenVerified && advancingClockFreeze,
       sourceSha256, browserVersion, nativeHiddenVerified: hiddenVerified, advancingClockFreeze, checks, phases, network, errors, unexpected, fatal,
       limits: [...limits, 'This is a controlled native player in an isolated MV3 profile, not the production Bilibili player, DRM, 4K decoding, physical screen scanout or internet/CDN performance.',

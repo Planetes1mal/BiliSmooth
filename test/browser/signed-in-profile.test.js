@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -30,29 +30,31 @@ function playback(t, name, ...args) {
   return ['scripts/checks/playback.cjs', '--auth', '--seconds=15', `--label=${label}-${name}`, ...args];
 }
 
-test('an interrupted signed-in playback run deletes its profile and opens no further browser', async t => {
-  for (const signals of [['SIGINT'], ['SIGTERM'], ['SIGHUP'], ['SIGINT', 'SIGINT']]) {
-    const name = signals.join('-').toLowerCase(), result = await check(t, playback(t, name, '--compare'), { signals });
+describe('signed-in profiles', { concurrency: 3 }, () => {
+  test('an interrupted signed-in playback run deletes its profile and opens no further browser', async t => {
+    await Promise.all([['SIGINT'], ['SIGTERM'], ['SIGHUP'], ['SIGINT', 'SIGINT']].map(async signals => {
+      const name = signals.join('-').toLowerCase(), result = await check(t, playback(t, name, '--compare'), { signals });
+      assert.equal(result.code, 1, result.output);
+      assert.equal(existsSync(result.profile), false, name);
+      assert.equal(result.output.match(/\[signed-in\]/g).length, 1, name);
+    }));
+  });
+
+  test('an interrupted benchmark deletes its profile and records the stop', async t => {
+    const output = path.join(root, 'local/runs/benchmark', label);
+    t.after(() => fs.rm(output, { recursive: true, force: true }));
+    await fs.mkdir(output, { recursive: true });
+    await fs.writeFile(path.join(output, 'plan.md'), 'fixture'); await fs.writeFile(path.join(output, 'videos.json'), '[{"id":"BV1fixture"}]');
+    const args = ['scripts/checks/benchmark.cjs', '--auth', '--mode=screen', `--videos=${path.join(output, 'videos.json')}`, `--output=${output}`];
+    const result = await check(t, args, { signals: ['SIGINT', 'SIGINT'] });
+    assert.equal(result.code, 2, result.output);
+    assert.equal(existsSync(result.profile), false);
+    assert.equal(JSON.parse(await fs.readFile(path.join(output, 'budget.json'), 'utf8')).stop.reason, 'operator-interrupt');
+  });
+
+  test('a signed-in profile that cannot be deleted is named and fails the run', async t => {
+    const result = await check(t, playback(t, 'locked'), { fixture: 'locked' });
     assert.equal(result.code, 1, result.output);
-    assert.equal(existsSync(result.profile), false, name);
-    assert.equal(result.output.match(/\[signed-in\]/g).length, 1, name);
-  }
-});
-
-test('an interrupted benchmark deletes its profile and records the stop', async t => {
-  const output = path.join(root, 'local/runs/benchmark', label);
-  t.after(() => fs.rm(output, { recursive: true, force: true }));
-  await fs.mkdir(output, { recursive: true });
-  await fs.writeFile(path.join(output, 'plan.md'), 'fixture'); await fs.writeFile(path.join(output, 'videos.json'), '[{"id":"BV1fixture"}]');
-  const args = ['scripts/checks/benchmark.cjs', '--auth', '--mode=screen', `--videos=${path.join(output, 'videos.json')}`, `--output=${output}`];
-  const result = await check(t, args, { signals: ['SIGINT', 'SIGINT'] });
-  assert.equal(result.code, 2, result.output);
-  assert.equal(existsSync(result.profile), false);
-  assert.equal(JSON.parse(await fs.readFile(path.join(output, 'budget.json'), 'utf8')).stop.reason, 'operator-interrupt');
-});
-
-test('a signed-in profile that cannot be deleted is named and fails the run', async t => {
-  const result = await check(t, playback(t, 'locked'), { fixture: 'locked' });
-  assert.equal(result.code, 1, result.output);
-  assert.ok(result.output.includes(`带 B 站登录的浏览器配置没能删除，请手动删除：${result.profile}\n`), result.output);
+    assert.ok(result.output.includes(`带 B 站登录的浏览器配置没能删除，请手动删除：${result.profile}\n`), result.output);
+  });
 });

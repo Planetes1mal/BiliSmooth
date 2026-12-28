@@ -8,9 +8,9 @@ const checks=[],errors=[],blocked=[];
 const check=(name,passed,detail)=>{checks.push({name,passed:!!passed,...(detail===undefined?{}:{detail})});if(!passed)throw Error(name);};
 (async()=>{
  let context,fatal;
- await fs.mkdir(local.tmp,{recursive:true});const directory=await fs.mkdtemp(path.join(local.tmp,'extension-control-'));
  const build=JSON.parse(await fs.readFile(path.join(root,'dist/extension/BUILD.json'),'utf8'));
  await assertBuildMatches(root);
+ await fs.mkdir(local.tmp,{recursive:true});const directory=await fs.mkdtemp(path.join(local.tmp,'extension-control-'));
  const profile=path.join(directory,'profile'),extension=path.join(directory,'extension');
  await fs.cp(path.join(root,'dist/extension'),extension,{recursive:true});
  try{
@@ -103,7 +103,7 @@ const check=(name,passed,detail)=>{checks.push({name,passed:!!passed,...(detail=
   check('No uncaught extension page errors',errors.length===0,errors);check('Local integration makes no external asset requests',blocked.length===0,blocked);
  }catch(error){fatal=error.stack||String(error);checks.push({name:'actual extension control flow completes',passed:false,detail:fatal});}
  finally{
-  await context?.close();const scope=Object.keys(build.sourceSha256).filter(file=>file.startsWith('src/'));
+  await context?.close();await fs.rm(directory,{recursive:true,force:true,maxRetries:3});const scope=Object.keys(build.sourceSha256).filter(file=>file.startsWith('src/'));
   const report={version,at:new Date().toISOString(),passed:checks.every(item=>item.passed),checks,fatal,scope,sourceSha256:Object.fromEntries(scope.map(file=>[file,build.sourceSha256[file]])),limits:['Actual MV3, local HTML video elements, native storage/messages and source-tab identity. No real video decode or CDN performance claim.']};
   const output=path.join(evidence,`extension-control-${version}.json`);await fs.writeFile(output,JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify({output,passed:report.passed,checks:checks.length,fatal}));if(!report.passed)process.exitCode=1;
  }

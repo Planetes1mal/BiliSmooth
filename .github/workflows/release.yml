@@ -67,5 +67,7 @@ jobs:
           gh release upload "$RELEASE_TAG" \
             "local/build/BiliSmooth-$RELEASE_VERSION.zip" --repo "$GH_REPO" --clobber
           node scripts/release.mjs verify --tag "$RELEASE_TAG" --draft
-          gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false --latest \
+          channel=--latest
+          if [[ "$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json isPrerelease --jq .isPrerelease)" == true ]]; then channel=--prerelease; fi
+          gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false "$channel" \
             --title "BiliSmooth $RELEASE_VERSION" --notes-file "local/build/release-notes-$RELEASE_VERSION.md"

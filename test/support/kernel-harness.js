@@ -38,7 +38,7 @@ export default function load(options = {}) {
   }
   const document = emitter({ readyState: 'complete', documentElement: null, head: null, hidden: false,
     querySelector: selector => selector === 'video' ? currentVideo : null,
-    querySelectorAll: selector => selector === 'video' && currentVideo ? [currentVideo] : [], getElementById: () => null,
+    getElementsByTagName: name => name === 'video' && currentVideo ? [currentVideo] : [], getElementById: () => null,
     createElement: () => { throw Error('kernel must be headless'); } });
   const scope = emitter({ URL, Request, Response, Headers, AbortController, DOMException, TextDecoder, Uint8Array,
     Date: LocalDate, JSON: { parse: JSON.parse, stringify: JSON.stringify }, Intl: options.Intl || Intl, Promise, WeakSet, WeakMap, Set, Map, Math, Reflect,

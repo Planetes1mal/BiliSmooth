@@ -194,6 +194,7 @@ async function run(adaptive, directory, server, metadata, video, clusterOffset, 
   } catch (error) { fatal = error.stack || String(error); check('native startup fixture completes', false, fatal); }
   finally {
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 3 });
     const report = { version: expectedVersion, at: new Date().toISOString(), passed: checks.every(row => row.passed), checks, runs, network, fatal,
       limits: ['Three disposable headless Chromium MV3 profiles; the signed-in user browser is not accessed.',
         'Native XHR, paused metadata-only MSE startup, partial body timeout, synchronous player retry and rVFC are exercised against a loopback TLS server.',

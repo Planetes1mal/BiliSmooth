@@ -25,7 +25,8 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
     const open = async () => { const page = await browser.newPage(); await page.goto('http://127.0.0.1:' + server.address().port + '/'); await page.addScriptTag({ content: source }); return page; };
     report.phases = [];
     for (const scenario of ['error', 'timeout', 'abort', 'http-load', 'http-readystatechange', 'error-property', 'error-reuse', 'success']) {
-      report.phases.push(await (await open()).evaluate(async scenario => {
+      const page = await open();
+      report.phases.push(await page.evaluate(async scenario => {
         const kind = scenario.startsWith('error-') ? 'error' : scenario;
         let target = 'old', serial = 0, retry = null; const events = [], consumerOrder = [], zeroStatusBeforeTerminal = [];
         BiliSmoothRequestInterceptor.install({ scope: window, active: () => true,
@@ -59,6 +60,7 @@ const outputDirectory = createEvidenceOutput({ root, suite: 'xhr-order' });
         await new Promise(resolve => setTimeout(resolve, 0));
         return { scenario, events, consumerOrder, zeroStatusBeforeTerminal, retry: retried };
       }, scenario));
+      await page.close();
     }
     report.compatibility = await (await open()).evaluate(() => {
       const Native = XMLHttpRequest;

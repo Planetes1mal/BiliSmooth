@@ -409,7 +409,7 @@ before uploading an attachment or replacing the README demonstration.`);
       for (const old of context.pages()) await old.close();
       recorded = await record({ context, url, language, out });
     } finally {
-      await context.close();
+      await context.close(); await fs.rm(path.join(out, 'profile'), { recursive: true, force: true, maxRetries: 3 });
     }
   }
   const sources = Object.fromEntries(Object.entries(recorded.clips).map(([name, clip]) => [name, inspectMP4(clip)]));
