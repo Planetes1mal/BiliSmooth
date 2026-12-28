@@ -1,7 +1,7 @@
 import settings from '../../core/settings.js';
 import { choicePatch } from '../shared/playback.js';
 
-const CONFIG_KEY = 'bilismooth.config.v4', POLL_MS = 1200, RELOAD_GRACE_MS = 8000;
+const CONFIG_KEY = 'bilismooth.config.v4', POLL_MS = 1200, RELOAD_GRACE_MS = 8000, ANSWER_MS = 3000;
 
 export function createConnection({ api = globalThis.chrome, buildVersion = '', onChange = () => {}, onSelect = () => {} } = {}) {
   const manifestVersion = api.runtime.getManifest().version;
@@ -62,6 +62,7 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
     if (closed || (document.hidden && !reconnect) || (pending && !reconnect)) return;
     pending = true; clearTimeout(timer);
     let token = generation, sequence = ++issued;
+    const late = setTimeout(() => { if (token === generation && !closed && !connected()) fail(Error('no-response')); }, ANSWER_MS);
     try {
       if (reconnect) { await queryTabs(); await readConfig(); token = generation; sequence = ++issued; }
       if (!state.tabId) { setStatus('no-tab'); onChange(); return; }
@@ -72,7 +73,7 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
       onChange();
     } catch (error) {
       if (token === generation && sequence >= applied && !closed) { applied = sequence; fail(error); }
-    } finally { pending = false; schedule(); }
+    } finally { clearTimeout(late); pending = false; schedule(); }
   }
 
   async function selectTab(id) {
@@ -128,6 +129,7 @@ export function createConnection({ api = globalThis.chrome, buildVersion = '', o
   }
 
   api.runtime.onMessage.addListener((message, sender, reply) => {
+    if (sender.id === api.runtime.id && message?.channel === 'bilismooth-settings' && sender.tab && sender.tab.id === state.tabId && !connected()) { refresh(); return; }
     if (sender.id !== api.runtime.id || message?.channel !== 'bilismooth-control') return;
     if (message.action === 'locate') {
       api.tabs.getCurrent().then(tab => reply({ ok: !!tab?.id, tabId: tab?.id, version: buildVersion, sourceTabId: state.tabId, hash: location.hash }), () => reply({ ok: false }));
