@@ -41,13 +41,17 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
     }
     if ((regret || lastSwitch?.stalledAt > row.stallsHandledAt && wall - lastSwitch.stalledAt <= C.STALL_TRIGGER_WINDOW_MS || stalls.length >= C.STALL_TRIGGER_COUNT)
       && race.testRoutes({ trigger: 'stalls', stalled: true })) { row.stallsHandledAt = wall; return; }
-    for (const request of ledger.mediaRequests.values()) {
+    const requests = [...ledger.mediaRequests.values()].sort((a, b) => (a.representationKind === 'audio') - (b.representationKind === 'audio'));
+    const quietVideo = host => requests.some(item => item.representationKind === 'video' && item.host === host && item.quiet);
+    for (const request of requests) {
+      request.quiet = false;
       if (request.cid !== session.cid || request.networkEpoch !== epoch || request.mediaGeneration !== evidence.mediaGeneration
         || request.player !== watchedVideo && !(request.player === null && evidence.startupPending) || request.hiddenOverlap) continue;
       const key = ledger.fragmentKey(request.originalUrl, request.range), range = /^bytes=(\d+)-(\d+)$/.exec(request.range);
-      if (!range || row.raced.has(key)) continue;
-      const rangeBytes = Number(range[2]) - Number(range[1]) + 1;
+      if (!range) continue;
+      const rangeBytes = Number(range[2]) - Number(range[1]) + 1, raced = row.raced.has(key);
       if (request.bytes >= rangeBytes) continue;
+      request.quiet = !raced && at - request.lastByteAt > C.DELIVERY_TICK_MS && rangeBytes >= C.STUCK_RANGE_MIN_BYTES;
       const rate = request.firstByteAt === null ? 0 : request.bytes * 8000 / Math.max(1, at - request.firstByteAt);
       const measured = ledger.measurementFor(session.cid, request.host), kind = request.representationKind;
       const requiredBps = delivery.get(request.originalUrl)?.bandwidth || 0;
@@ -58,6 +62,8 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
         recent: { bytes: measured?.recentBytes || 0, elapsedMs: measured?.recentMs || 0, goodputBps: measured?.recentBps ?? null,
           behind: behindCount(measured?.paces, evidence.rate) },
         now: wallNow(), failedAt: row.failures.filter(failure => failure.host === request.host).map(failure => failure.at) });
+      if (trigger === 'stuck' && race.followWinner(request, key)) continue;
+      if (raced || kind === 'audio' && quietVideo(request.host)) continue;
       if (trigger && race.testRoutes({ request, trigger, stalled })) { row.raced.add(key); if (stalled) row.stallsHandledAt = wall; break; }
     }
   }
