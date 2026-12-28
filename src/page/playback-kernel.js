@@ -7,6 +7,7 @@ import { createHistoryStore } from './history-store.js';
 import { createLedger } from './kernel-ledger.js';
 import { createRouter } from './route-planner.js';
 import { createRaceCoordinator } from './route-race.js';
+import { createReturnPath } from './return-path.js';
 import { createDeliveryMonitor } from './delivery-monitor.js';
 import { createSnapshots } from './kernel-snapshot.js';
 
@@ -43,16 +44,18 @@ export function createKernel(options = {}) {
   }
 
   const store = createHistoryStore({ root, json, wallNow }), history = store.history;
-  let interceptor = null, monitor = null, race = null;
+  let interceptor = null, monitor = null, race = null, returnPath = null;
   const ledger = createLedger({ delivery, now, wallNow, document, emit, hostOf, absolute, classifyRequest: options.classifyRequest,
     playbackEvidence, requestGeneration, watchedVideo: () => monitor.watched(), watchVideo: () => monitor.watchVideo(),
-    recordHostFailure: (host, at) => { if (history.recordFailure(host, at)) store.save(); },
+    recordHostFailure: (host, at) => { returnPath.noteFailure(host, at); if (history.recordFailure(host, at)) store.save(); },
     recordHostSpeed: sample => { if (active() && config.selection === 'auto' && history.recordPlayback(sample)) store.save(); },
-    onFragmentComplete: (key, host) => race.onFragmentComplete(key, host), onPlaying: () => race.stopIfOtherVideo(), afterChange: () => monitor.evaluate() });
+    onFragmentComplete: (key, host) => { race.onFragmentComplete(key, host); returnPath.onFragmentComplete(key, host); },
+    onPlaying: () => race.stopIfOtherVideo(), afterChange: () => monitor.evaluate() });
   race = createRaceCoordinator({ root, document, now, wallNow, nativeFetch, config: () => config, active, delivery, ledger, history,
-    saveHistory: store.save, log, interceptor: () => interceptor, watchedVideo: () => monitor.watched() });
-  monitor = createDeliveryMonitor({ root, document, now, wallNow, config: () => config, active, delivery, ledger, race, playbackEvidence, getPlayer: options.getPlayer, log });
+    fasterHost: (raw, host) => returnPath.fasterHost(raw, host), saveHistory: store.save, log, interceptor: () => interceptor, watchedVideo: () => monitor.watched() });
+  monitor = createDeliveryMonitor({ root, document, now, wallNow, config: () => config, active, delivery, ledger, race, returnPath: () => returnPath, playbackEvidence, getPlayer: options.getPlayer, log });
   const router = createRouter({ config: () => config, policy: () => policy, delivery, ledger, history, state, log, emit, hostOf, onPayload: () => race.stopIfOtherVideo() });
+  returnPath = createReturnPath({ document, config: () => config, delivery, ledger, router, playbackEvidence, interceptor: () => interceptor, hostOf, now, wallNow, log });
   const views = createSnapshots({ document, wallNow, nativeFetch, config: () => config, active, delivery, ledger, race, interceptor: () => interceptor, plainCopy, syntheticHistory, state });
 
   function beginRequest(info) {
@@ -62,7 +65,7 @@ export function createKernel(options = {}) {
     return request;
   }
   function resetNetwork({ keepHistory = false } = {}) {
-    ledger.resetNetwork(); race.stop();
+    ledger.resetNetwork(); race.stop(); returnPath.reset();
     if (!keepHistory) { history.clear(); store.save(); }
     return views.getState();
   }
@@ -76,7 +79,7 @@ export function createKernel(options = {}) {
   const api = { getConfig: () => plainCopy(config), setConfig, getFlags: views.getFlags, getState: views.getState, resetNetwork,
     retry: () => race.testRoutes(), testRoutes: race.testRoutes,
     rewriteUrl: (raw, context) => active() ? router.planRoute(raw, context).url : raw };
-  interceptor = installInterceptor({ scope: root, active, route: router.route, prepare: router.prepare, sharingPolicy: initialGuard,
+  interceptor = installInterceptor({ scope: root, active, route: (raw, context) => returnPath.route(raw, context) || router.route(raw, context), prepare: router.prepare, sharingPolicy: initialGuard,
     fragmentKey: ledger.fragmentKey,
     onSynthetic(event) {
       const { cid, at, ...record } = event;

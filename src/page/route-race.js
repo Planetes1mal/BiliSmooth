@@ -1,7 +1,7 @@
 import { constants as C, beatsCurrent } from '../core/delivery-policy.js';
 import { race } from './network-probe.js';
 
-export function createRaceCoordinator({ root, document, now, wallNow, nativeFetch, config, active, delivery, ledger, history, saveHistory, log, interceptor, watchedVideo }) {
+export function createRaceCoordinator({ root, document, now, wallNow, nativeFetch, config, active, delivery, ledger, history, fasterHost, saveHistory, log, interceptor, watchedVideo }) {
   let measuredRace = null;
   const failedOther = (row, host, key) => row.failures.some(failure => failure.host === host && failure.stuckKey !== key);
   function worthRestart(request, key) {
@@ -33,7 +33,8 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const end = request.completedAt ? start + C.RACE_SAMPLE_BYTES - 1 : Math.min(Number(match[2]), start + C.RACE_SAMPLE_BYTES - 1);
     if (start > end) return false;
     const currentHost = request.host, candidates = delivery.candidates(request.originalUrl).filter(host => host !== currentHost);
-    const targets = history.challengers(candidates, config().customHosts, delivery.issuedHosts(request.originalUrl)).map(host => ({ host, url: delivery.addressForHost(request.originalUrl, host) }));
+    const picked = history.challengers(candidates, config().customHosts, delivery.issuedHosts(request.originalUrl)), faster = fasterHost(request.originalUrl, currentHost);
+    const targets = [...new Set([...faster ? [faster] : [], ...picked])].slice(0, C.RACE_CHALLENGERS).map(host => ({ host, url: delivery.addressForHost(request.originalUrl, host) }));
     if (!targets.length) return false;
     const measured = ledger.measurementFor(session.cid, currentHost);
     const sustained = measured?.goodputBps ? Math.min(measured.goodputBps, measured.recentBps) : 0;

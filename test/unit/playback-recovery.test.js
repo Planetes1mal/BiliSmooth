@@ -155,6 +155,26 @@ test('a request just sent is judged by what its host measured, not as a silent o
   assert.equal(h.kernel.getState().session.lastRace.verdict, 'below-margin', '750 ms for a sample is no gain over 750 ms measured'); h.close();
 });
 
+test('a video that left a faster server tries it with one ordinary Range from a full buffer and follows it only when it is fast again', async () => {
+  for (const scenario of ['fast again', 'still silent', 'slower now', 'low buffer']) {
+    const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking'); let at = 0, retry;
+    const next = (buffer = 40) => { h.buffer(buffer); const range = `bytes=${at * 1048576}-${++at * 1048576 - 1}`; return h.request(media(), range, () => { retry = h.request(media(), range); }); };
+    const finish = (xhr, ms) => { h.advance(ms, { move: false }); xhr.progress(1048576); xhr.complete(1048576); return new URL(xhr.url).hostname; };
+    next(0); h.advance(1000, { move: false }); await h.flush(); h.advance(200, { move: false }); await h.deliver(h.pending[0]); await h.deliver(h.pending[1]); finish(retry, 500);
+    for (let i = 0; i < 4; i++) assert.equal(finish(next(), 1000), B, 'the silent server rests');
+    h.advance(6000, { move: false }); const trial = next(scenario === 'low buffer' ? 15 : 40), races = h.pending.length;
+    assert.equal(new URL(trial.url).hostname, scenario === 'low buffer' ? B : A, scenario);
+    if (scenario === 'low buffer') {
+      assert.equal(races, 4, 'the slower server falls short'); assert.ok(h.pending.slice(2).some(item => new URL(item.url).hostname === A), 'with little buffer the faster server joins the next comparison'); h.close(); continue;
+    }
+    if (scenario === 'still silent') { retry = null; h.advance(1250, { move: false }); assert.equal(new URL(retry.url).hostname, B, 'the Range goes back after a second of silence'); finish(retry, 500); }
+    else finish(trial, scenario === 'fast again' ? 300 : 900);
+    assert.equal(finish(next(), 500), scenario === 'fast again' ? A : B, scenario); h.advance(9000, { move: false });
+    assert.equal(finish(next(), 500), scenario === 'fast again' ? A : B, scenario + ', ten seconds later'); assert.equal(h.pending.length, races, 'no comparison');
+    assert.equal(h.kernel.getState().session.switchCount, scenario === 'fast again' ? 2 : 1); h.close();
+  }
+});
+
 test('a stuck audio Range is compared and retried once on the winner without moving the video', async () => {
   for (const scenario of ['stuck audio', 'audio header', 'buffered audio']) {
     const h = harness({ initial: preparing }); h.buffer(scenario === 'buffered audio' ? 20 : 0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
