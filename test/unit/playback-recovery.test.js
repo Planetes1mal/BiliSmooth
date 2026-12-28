@@ -145,6 +145,18 @@ test('a request rerouted at send keeps the headers set before it, including Rang
   assert.deepEqual(xhr.headers, { Range: 'bytes=0-1048575', 'X-Player': 'kept' }); h.close();
 });
 
+test('a slow server that redirects is judged by the host that was asked, and the answering host is only shown', () => {
+  const h = harness(); h.advance(3000, { frames: true });
+  for (let i = 0; i < 4; i++) {
+    h.buffer(20); const xhr = h.request(media(), `bytes=${i * 1048576}-${(i + 1) * 1048576 - 1}`);
+    xhr.responseURL = media('zz12s1.bilivideo.com'); h.advance(2500, { frames: true }); xhr.progress(1048576); xhr.complete(1048576);
+  }
+  h.buffer(20); h.request(media(), 'bytes=4194304-5242879');
+  const { session } = h.kernel.getState();
+  assert.equal(h.pending.length, 2, 'the slow server is compared'); assert.equal(session.lastRace.currentHost, A);
+  assert.deepEqual(session.hosts.map(row => row.host), [A]); assert.equal(h.api.getViewState().actualHost, 'zz12s1.bilivideo.com'); h.close();
+});
+
 test('the first request of a replaced player still starts a race when it gets stuck', async () => {
   const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
   h.replacePlayer(sharedEmitter({ ...h.video, isConnected: true }, { event: true, targetOnly: false }));

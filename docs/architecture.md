@@ -34,6 +34,7 @@ The rules that span modules and the contract between the playback core and the U
 
 ## Evidence
 
+- Some servers redirect: `upos-sz-mirrorhw` answers from a `zz…` host. Measurements, failures and race results belong to the host that was asked, because that is the one a route can choose; the answering host is only shown (`actualHost`).
 - Unknown values stay unknown (`null`, shown as —); no value is invented or repeated from an older sample. A speed chart marks a gap in the data with a dashed line, which is not data. Speed is video bytes over wall time across the observed part of the last 3 s, observed idle zeros included, so a value appears before 3 s have passed; it is unknown before the first transfer and after an observation gap; a transfer counts only for the current video, media generation and network epoch.
 - "Smooth" requires recent, visible, healthy frame evidence. Region locks, unavailable videos and paid-only videos are read from data already on the page, add no requests, and are never shown as buffering or stalls. `-404` alone does not prove deletion or a region lock.
 - A stall episode counts observed buffering or frozen time only; seeking and gaps between observations are kept apart. Recovery needs 2 s of healthy frames.
