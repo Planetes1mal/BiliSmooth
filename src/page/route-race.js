@@ -33,7 +33,8 @@ export function createRaceCoordinator({ root, document, now, wallNow, nativeFetc
     const end = request.completedAt ? start + C.RACE_SAMPLE_BYTES - 1 : Math.min(Number(match[2]), start + C.RACE_SAMPLE_BYTES - 1);
     if (start > end) return false;
     const currentHost = request.host, candidates = delivery.candidates(request.originalUrl).filter(host => host !== currentHost);
-    const picked = history.challengers(candidates, config().customHosts, delivery.issuedHosts(request.originalUrl)), faster = fasterHost(request.originalUrl, currentHost);
+    const waiting = stalled || ['stuck', 'errors'].includes(trigger);
+    const picked = history.challengers(candidates, config().customHosts, delivery.issuedHosts(request.originalUrl), !waiting), faster = fasterHost(request.originalUrl, currentHost);
     const targets = [...new Set([...faster ? [faster] : [], ...picked])].slice(0, C.RACE_CHALLENGERS).map(host => ({ host, url: delivery.addressForHost(request.originalUrl, host) }));
     if (!targets.length) return false;
     const measured = ledger.measurementFor(session.cid, currentHost);
