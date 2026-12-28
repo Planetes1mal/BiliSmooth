@@ -84,7 +84,7 @@ export function createKernel(options = {}) {
     },
     begin: beginRequest, onTransfer: ledger.reportTransfer,
     onSharingBlock: name => log('p2p-blocked', { api: name }) });
-  monitor.start(); return api;
+  monitor.start(); root.requestIdleCallback?.(() => store.key()); return api;
 }
 const playbackKernel = Object.freeze({ create: createKernel });
 export default playbackKernel;

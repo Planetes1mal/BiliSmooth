@@ -90,7 +90,7 @@ export function createSession({ scope, version = 'dev', createKernel = defaultCr
   scope.addEventListener('pagehide', () => { observer.suspend(); scope.clearInterval(timer); });
   scope.addEventListener('pageshow', event => { if (event.persisted) { timer = scope.setInterval(tick, 1000); observer.resume(); } });
   function boot() { observer.refresh(); scope.clearInterval(timer); timer = scope.setInterval(tick, 1000); scope.postMessage({ __bilismoothConfig: 'ready' }, scope.location.origin); }
-  scope.postMessage({ __bilismoothConfig: 'ready' }, scope.location.origin);
+  void Promise.resolve().then(() => scope.postMessage({ __bilismoothConfig: 'ready' }, scope.location.origin));
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
   return runtime;
 }
