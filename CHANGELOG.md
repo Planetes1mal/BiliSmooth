@@ -1,34 +1,58 @@
-# 更新记录 / Changelog
+# Changelog
 
 ## 4.0.0 — 2026-12-28
 
-### 中文
+BiliSmooth 4.0.0 recovers from slow or silent servers much sooner, starts videos on a server that is known to be fast for you, and makes a fixed server really take effect.
 
-- 固定一条线路后，视频和音频会真正从这条线路下载；以前多数视频仍使用 B 站给的线路。如果更新后觉得变慢，可以改回“自动选择”。
-- 固定的线路连不上时，自动改用 B 站给的线路，并写进记录。重新选择这条线路会再试一次。
-- 去掉“什么时候替换”和“包含 Akamai 线路”两个设置，它们不再需要。
-- 选择“自动选择”时，一分钟内卡顿两次，或下载多次跟不上播放，也会对比线路；刚换到的线路又卡住时，会再对比其他线路。
-- 降低打开视频、播放视频、在播放器上移动鼠标和打开仪表盘时的处理器占用。
-- 番剧页进入网页全屏时，浮窗会隐藏，不再盖住画面。
-- 同时打开多个 B 站标签页时，测速记录不再互相覆盖。
-- 视频快结束时测速，不再把正常的线路记为失败；暂停、跳转或切到后台打断测速后，不再一直显示“正在测速…”。
-- 在菜单里为浮窗选定一个角后，改变窗口大小或刷新页面，浮窗仍在那个角。3.0.0 中选过位置的，需要重新选一次。
-- 安装或更新扩展后，仪表盘会提示刷新之前打开的视频页；不能测速时会说明真正的原因。
-- 更正记录页中几处与实际不符的条目，不到 1 MB 的片段改用 KB 显示。
+### Upgrade notes
 
-### English
+- Reload the Bilibili tabs that were open during the update. The dashboard offers to do it for you.
+- If you use a fixed server and playback feels slower after the update, choose **Automatic** again. A fixed server now carries the whole video; before, most videos still came from Bilibili's servers.
+- Server speeds are learned again from scratch while you watch.
+- If you picked a corner for the floating control in 3.0.0, pick it again once.
 
-- A fixed server now really serves the video and audio; before, most videos still came from Bilibili's servers. If playback is slower after the update, choose “Automatic” again.
-- When the fixed server cannot be reached, BiliSmooth uses Bilibili's servers and says so in the log. Choose the server again to retry it.
-- Removed the “When to replace” and “Include Akamai servers” settings, which are no longer needed.
-- With “Automatic” selected, two stalls within a minute, or downloads that keep falling behind playback, now also start a server comparison. If the new server stalls soon after a switch, other servers are compared again.
-- Lower CPU use while a video opens and plays, while the mouse moves over the player and while the dashboard is open.
-- The floating control now hides in web full screen on bangumi pages instead of covering the picture.
-- Several open Bilibili tabs no longer overwrite each other's speed-test results.
-- A speed test near the end of a video no longer marks a working server as failed, and a test interrupted by a pause, a seek or a hidden tab no longer stays on “Testing…”.
-- After you pick a corner for the floating control in its menu, it stays in that corner when the window is resized or the page reloads. If you picked one in 3.0.0, pick it again once.
-- After BiliSmooth is installed or updated, the dashboard offers to reload video tabs that were already open. When a speed test is unavailable, the real reason is shown.
-- Corrected several misleading log entries; segments under 1 MB are shown in KB.
+### Added
+
+- **Automatic** also compares servers after two stalls within a minute, or when downloads keep falling behind playback.
+- After a fault, the video returns to its faster server once that server works again ([#47](https://github.com/Planetes1mal/BiliSmooth/pull/47)).
+- The dashboard offers to reload video tabs that were open before an install or update ([#3](https://github.com/Planetes1mal/BiliSmooth/pull/3)).
+
+### Changed
+
+- A fixed server now serves both video and audio. If it cannot be reached, BiliSmooth uses Bilibili's servers and says so in the log; choose the server again to retry it ([#16](https://github.com/Planetes1mal/BiliSmooth/pull/16)).
+- **Automatic** learns server speeds from normal playback, without extra requests, and leaves Bilibili's server at the start of a video only when another one is known to be clearly faster ([#36](https://github.com/Planetes1mal/BiliSmooth/pull/36)).
+- Server comparisons try Bilibili's own backup server first, and move the whole video only to a server that can carry it ([#47](https://github.com/Planetes1mal/BiliSmooth/pull/47)).
+- Learned speeds are kept when the connection drops and comes back ([#36](https://github.com/Planetes1mal/BiliSmooth/pull/36)).
+
+### Performance
+
+- After a server change, the player reuses the part that was downloaded to compare servers instead of fetching it again ([#50](https://github.com/Planetes1mal/BiliSmooth/pull/50)).
+- Silent servers are noticed after about a second, also in the middle of a download and after seeking ([#45](https://github.com/Planetes1mal/BiliSmooth/pull/45), [#49](https://github.com/Planetes1mal/BiliSmooth/pull/49), [#51](https://github.com/Planetes1mal/BiliSmooth/pull/51)).
+- Video and audio leave a broken server together ([#46](https://github.com/Planetes1mal/BiliSmooth/pull/46)).
+- Less processor time while a video opens and plays, while the mouse moves over the player, and while the dashboard is open ([#1](https://github.com/Planetes1mal/BiliSmooth/pull/1), [#2](https://github.com/Planetes1mal/BiliSmooth/pull/2), [#5](https://github.com/Planetes1mal/BiliSmooth/pull/5), [#10](https://github.com/Planetes1mal/BiliSmooth/pull/10), [#20](https://github.com/Planetes1mal/BiliSmooth/pull/20), [#23](https://github.com/Planetes1mal/BiliSmooth/pull/23), [#26](https://github.com/Planetes1mal/BiliSmooth/pull/26), [#37](https://github.com/Planetes1mal/BiliSmooth/pull/37), [#38](https://github.com/Planetes1mal/BiliSmooth/pull/38), [#41](https://github.com/Planetes1mal/BiliSmooth/pull/41)).
+- Watching many videos in one tab no longer builds up memory ([#43](https://github.com/Planetes1mal/BiliSmooth/pull/43)).
+- The dashboard connects as soon as a reloaded video tab is ready ([#40](https://github.com/Planetes1mal/BiliSmooth/pull/40)).
+
+### Fixed
+
+- A video could start on a much slower server than the one Bilibili offered ([#36](https://github.com/Planetes1mal/BiliSmooth/pull/36)).
+- A short fault could leave the whole video on a slow server ([#47](https://github.com/Planetes1mal/BiliSmooth/pull/47)).
+- Playback was not rescued while a preview or another video was loading on the same page ([#42](https://github.com/Planetes1mal/BiliSmooth/pull/42)).
+- After lowering the quality, servers were still judged by the higher bitrate ([#42](https://github.com/Planetes1mal/BiliSmooth/pull/42)).
+- Servers that redirect to another machine were never seen as slow ([#44](https://github.com/Planetes1mal/BiliSmooth/pull/44)).
+- After the last allowed server change, a broken server was kept ([#48](https://github.com/Planetes1mal/BiliSmooth/pull/48)).
+- The floating control covered the picture in web full screen on bangumi pages ([#28](https://github.com/Planetes1mal/BiliSmooth/pull/28)).
+- The floating control left its chosen corner after a resize or reload ([#6](https://github.com/Planetes1mal/BiliSmooth/pull/6)).
+- Several open Bilibili tabs overwrote each other's learned speeds ([#8](https://github.com/Planetes1mal/BiliSmooth/pull/8)).
+- A speed test near the end of a video could mark a working server as failed, and an interrupted test could stay on "Testing…" ([#7](https://github.com/Planetes1mal/BiliSmooth/pull/7)).
+- The dashboard now gives the real reason when a speed test is unavailable, and says when a video tab does not answer ([#3](https://github.com/Planetes1mal/BiliSmooth/pull/3), [#40](https://github.com/Planetes1mal/BiliSmooth/pull/40)).
+- Several log entries were misleading; segments under 1 MB are shown in KB ([#9](https://github.com/Planetes1mal/BiliSmooth/pull/9)).
+
+### Removed
+
+- The **When to replace** and **Include Akamai servers** settings, which are no longer needed ([#18](https://github.com/Planetes1mal/BiliSmooth/pull/18)).
+
+**Full changelog**: https://github.com/Planetes1mal/BiliSmooth/compare/v3.0.0...v4.0.0
 
 ## 3.0.0 — 2026-11-08
 

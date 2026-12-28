@@ -14,7 +14,7 @@ test('release gate reads synchronized versions and exact nonempty dated sections
     await write('package.json', { version: '2.8.2' });
     await write('package-lock.json', { version: '2.8.2', packages: { '': { version: '2.8.2' } } });
     await write('src/extension/manifest.json', { version: '2.8.2' });
-    const notes = '### 中文\n\n- 更清楚的线路状态。\n\n### English\n\n- Clearer route status.\n';
+    const notes = 'A short summary.\n\n### Added\n\n- Clearer route status.\n\n### Fixed\n\n- A stuck speed test.\n';
     const changelog = `# Changes\n\n## 2.8.20 — 2026-09-16\n\nNewer notes.\n\n## 2.8.2 — 2026-09-15\n\n${notes}\n## 2.8.1 — 2026-09-14\n\nOlder notes.\n`;
     await write('CHANGELOG.md', changelog);
     const release = await checkRelease({ root, tag: 'v2.8.2' });
