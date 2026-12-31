@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { chromium } from 'playwright';
+import { pagePool } from '../support/pages.js';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const dist = path.join(root, 'dist/extension');
@@ -19,9 +19,9 @@ const state = { status: 'smooth', startupReady: true, hidden: false, availabilit
   session: { hosts: [{ host: cos, goodputBps: 40e6, ttfbMedianMs: 120, measuredAt: null }], races: [], switches: [],
     representations: [{ id: 80, kind: 'video', bandwidth: 2e6, height: 1080, codecs: 'hev1', codecId: 12, requested: true, issuedHosts: [cos] }] }, speedSamples: [], events: [] };
 
-let browser;
-before(async () => { browser = await chromium.launch({ headless: true, args: ['--mute-audio'] }); });
-after(async () => { await browser?.close(); });
+const pool = pagePool();
+before(() => pool.launch());
+after(() => pool.close());
 
 function install({ version, state, config, tabs }) {
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -56,23 +56,20 @@ function install({ version, state, config, tabs }) {
   };
 }
 
-async function open(t, { overrides = {}, settings = {}, tabs, hash = 'overview', colorScheme = 'light', reducedMotion = 'reduce', prepare, expect = 'connected' } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme, reducedMotion });
-  const page = await context.newPage(), errors = [];
-  page.setDefaultTimeout(5000);
-  page.on('pageerror', error => errors.push(error.message));
-  t.after(async () => { await context.close(); assert.deepEqual(errors, [], 'no page errors'); });
-  await context.route('**/*', async route => {
+async function open(t, { overrides = {}, settings = {}, tabs, hash = 'overview', colorScheme = 'light', reducedMotion = 'reduce', prepare, clock = 0, expect = 'connected' } = {}) {
+  const fixture = { version, state: { ...state, ...overrides }, config: { ...config, ...settings },
+    tabs: tabs ?? [{ id: 41, windowId: 1, active: false, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/' }] };
+  const boot = `<script>localStorage.clear(); sessionStorage.clear(); ${prepare ? `(${prepare})();` : ''} (${install})(${JSON.stringify(fixture)});</script>`;
+  const page = await pool.take(t, { viewport: { width: 1280, height: 800 }, colorScheme, reducedMotion, reuse: !clock, async serve(route) {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    const file = path.join(dist, decodeURIComponent(url.pathname));
+    const file = path.join(dist, decodeURIComponent(url.pathname)), body = await fs.readFile(file);
     const type = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml' }[path.extname(file)];
-    return route.fulfill({ body: await fs.readFile(file), contentType: type });
-  });
-  if (prepare) await context.addInitScript(prepare);
-  await context.addInitScript(install, { version, state: { ...state, ...overrides }, config: { ...config, ...settings },
-    tabs: tabs ?? [{ id: 41, windowId: 1, active: false, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/' }] });
+    return route.fulfill({ body: type === 'text/html' ? body.toString().replace('<head>', () => '<head>' + boot) : body, contentType: type });
+  } });
+  if (clock) await page.clock.install();
   await page.goto(`${origin}/control/index.html${tabs?.length === 0 ? '' : '?tab=41'}#${hash}`);
+  if (clock) { await page.waitForFunction(() => fx.calls.some(call => call.action === 'state')); await page.clock.runFor(clock); }
   await page.waitForFunction(status => window.BiliSmoothView?.status() === status, expect);
   return page;
 }
@@ -82,7 +79,7 @@ async function waitSent(page, count, ...actions) {
   return sent(page, ...actions);
 }
 
-describe('dashboard', { concurrency: 8 }, () => {
+describe('dashboard', { concurrency: 6 }, () => {
   test('server choices send the documented patch or command', async t => {
     const page = await open(t, { hash: 'routes' });
     await page.locator('label.ropt[data-choice="default"]').click();
@@ -323,13 +320,15 @@ describe('dashboard', { concurrency: 8 }, () => {
   });
 
   test('the speed chart slides only while the speed changes', async t => {
-    const page = await open(t, { reducedMotion: 'no-preference', prepare: () => { const animate = Element.prototype.animate; window.slides = 0;
+    const page = await open(t, { reducedMotion: 'no-preference', clock: 1, prepare: () => { const animate = Element.prototype.animate; window.slides = 0;
       Element.prototype.animate = function (...args) { if (this.localName === 'g') slides++; return animate.apply(this, args); }; } });
-    const slides = level => page.evaluate(async level => {
-      const push = () => { fx.state.speedSamples = Array.from({ length: 60 }, (_, i) => ({ at: Date.now() - (59 - i) * 1000, mbps: level ? 5 : 5 + i % 7 })); };
-      push(); const timer = setInterval(push, 200); await new Promise(resolve => setTimeout(resolve, 2600)); const before = window.slides;
-      await new Promise(resolve => setTimeout(resolve, 2600)); clearInterval(timer); return window.slides - before;
-    }, level);
+    const slides = async level => {
+      const poll = () => page.evaluate(level => { fx.state.speedSamples = Array.from({ length: 60 }, (_, i) => ({ at: Date.now() - (59 - i) * 1000, mbps: level ? 5 : 5 + i % 7 })); return window.slides; }, level);
+      for (let i = 0; i < 2; i++) { await poll(); await page.clock.runFor(1300); }
+      const before = await poll();
+      for (let i = 0; i < 2; i++) { await page.clock.runFor(1300); await poll(); }
+      return await poll() - before;
+    };
     assert.equal(await slides(true), 0, 'a flat line');
     assert.ok(await slides(false) > 0, 'a changing line');
   });
@@ -352,6 +351,6 @@ describe('dashboard', { concurrency: 8 }, () => {
   });
 
   test('a video tab that never answers is reported instead of connecting without end', async t => {
-    await open(t, { tabs: [{ id: 41, windowId: 1, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/', frozen: true }], expect: 'no-response' });
+    await open(t, { tabs: [{ id: 41, windowId: 1, title: 'Fixture video', url: 'https://www.bilibili.com/video/BV1fixture/', frozen: true }], clock: 3000, expect: 'no-response' });
   });
 });

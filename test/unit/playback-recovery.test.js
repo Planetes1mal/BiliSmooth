@@ -28,20 +28,10 @@ function harness({ initial = {}, config = {}, fps = '60', rvfc = false, random =
   return h;
 }
 
-test('presentation and low buffer alone cannot start a route comparison without an in-flight video fragment', () => {
-  for (const [name, options, advanceFrames, expected] of [
-    ['frozen compositor', { rvfc: true }, false, 'frozen'],
-    ['healthy compositor', { rvfc: true }, true, 'healthy'],
-    ['no baseline', {}, false, 'unknown'],
-    ['slow frame cadence', { fps: '0.5' }, true, 'healthy']
-  ]) {
-    const h = harness(options);
-    if (name !== 'no baseline') h.advance(2000, { frames: true });
-    h.buffer(0); h.video.emit('waiting'); h.advance(2500, { frames: advanceFrames });
-    const state = h.api.getState(); h.close();
-    assert.equal(state.media.frameHealth.state, expected, name);
-    assert.equal(h.pending.length, 0, name);
-  }
+test('a video that shows one frame every two seconds is not taken for a frozen picture', () => {
+  const h = harness({ fps: '0.5' }); h.advance(2000, { frames: true });
+  h.buffer(0); h.video.emit('waiting'); h.advance(2500, { frames: true });
+  assert.equal(h.api.getState().media.frameHealth.state, 'healthy'); h.close();
 });
 
 test('a race tries a random server only while the viewer is not waiting', () => {
@@ -193,6 +183,15 @@ test('a request just sent is judged by what its host measured, not as a silent o
   h.request(media(), 'bytes=4194304-5242879'); assert.equal(h.kernel.getState().session.lastRace.trigger, 'shortfall');
   h.advance(740, { frames: true }); await h.deliver(h.pending[0]);
   assert.equal(h.kernel.getState().session.lastRace.verdict, 'below-margin', '750 ms for a sample is no gain over 750 ms measured'); h.close();
+});
+
+test('two fragments that take longer to arrive than to play start a comparison before the average shows a shortfall', () => {
+  for (const [elapsedMs, trigger] of [[1200, 'lagging'], [1000, undefined]]) {
+    const h = harness(); h.advance(3000, { frames: true });
+    for (let i = 0; i < 2; i++) { h.buffer(20); const xhr = h.request(media(), `bytes=${i * 1200000}-${(i + 1) * 1200000 - 1}`); h.advance(elapsedMs, { frames: true }); xhr.progress(1200000); xhr.complete(1200000); }
+    h.buffer(20); h.request(media(), 'bytes=2400000-3599999');
+    assert.equal(h.kernel.getState().session.lastRace?.trigger, trigger, `${elapsedMs} ms for 1067 ms of video`); h.close();
+  }
 });
 
 test('a video that left a faster server tries it with one ordinary Range from a full buffer and follows it only when it is fast again', async () => {

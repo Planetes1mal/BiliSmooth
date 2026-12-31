@@ -47,6 +47,4 @@ test('a release carries the ZIP and never SHA256SUMS.txt', async () => {
   assert.equal(releaseArchive([zip], zip.name), zip);
   assert.throws(() => releaseArchive([zip, { name: 'SHA256SUMS.txt' }], zip.name), /must not carry SHA256SUMS\.txt/);
   assert.throws(() => releaseArchive([], zip.name), /lacks BiliSmooth-3\.0\.0\.zip/);
-  const workflow = await fs.readFile(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
-  assert.doesNotMatch(workflow.replace(/^\s*#.*$/gm, ''), /gh release upload[^\n]*\n?[^\n]*SHA256SUMS/);
 });

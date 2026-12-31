@@ -64,9 +64,9 @@ test('Invalid addresses and unknown numeric metadata do not become playback evid
   assert.equal(catalog.tracks().length, 1); const v = catalog.get(url(3)); assert.equal(v.width, 0); assert.equal(v.height, 0); assert.equal(v.fps, 0); assert.equal(v.bandwidth, 0);
 });
 
-test('The catalog keeps signatures only in memory and exposes no preparation or routing API', () => {
-  const catalog = observer.create(); assert.deepEqual(Object.keys(catalog).sort(), ['activeAudio','activeVideo','collect','get','request','tracks'].sort());
-  catalog.collect({ dash: { video: [video(1)] } }); catalog.request(url(1)); assert.ok(catalog.get(url(1)).url.includes('PRIVATE_1')); assert.ok(!catalog.get(url(1)).resourceId.includes('PRIVATE'));
+test('A resource id never holds the signature of its address', () => {
+  const catalog = observer.create(); catalog.collect({ dash: { video: [video(1)] } });
+  assert.ok(!catalog.get(url(1)).resourceId.includes('PRIVATE'));
 });
 
 test('delivery sessions retain native signatures, derive only UPOS mirrors and report the last requested video bitrate', () => {

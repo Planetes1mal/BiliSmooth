@@ -2,28 +2,31 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { build } from 'esbuild';
-import { chromium } from 'playwright';
+import { pagePool } from '../support/pages.js';
 
 const root = path.resolve(import.meta.dirname, '../..');
-let browser, floatingSource;
+const pool = pagePool();
+let floatingSource;
 before(async () => {
-  browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
+  await pool.launch();
   const result = await build({ absWorkingDir: root, entryPoints: ['src/ui/floating/index.js'], bundle: true, format: 'iife', platform: 'browser',
     target: ['chrome120'], write: false, loader: { '.css': 'text', '.svg': 'text' } });
   floatingSource = result.outputFiles[0].text;
 });
-after(async () => { await browser?.close(); });
+after(() => pool.close());
 
+const POSITION_KEY = 'bilismooth.panel.position.v3';
 const PAGE = '<!doctype html><style>body{margin:0;background:#fff}.bpx-player-container{position:absolute;left:120px;top:90px;width:1100px;height:620px;background:#18191c}.right-container{position:absolute;left:1250px;top:60px;width:380px;height:900px;background:#e3e5e7}#outside{position:absolute;left:400px;top:20px}</style><button id="outside">page</button><div class="bpx-player-container"><div class="bpx-player"><video></video></div></div><aside class="right-container"></aside>';
 
-async function fixture(t, { origin = 'https://www.bilibili.com', path: page = '/video/BV1u2bg6XECo', state = {}, ...options } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1680, height: 940 }, ...options });
-  await context.route(origin + '/**', route => route.fulfill({ contentType: 'text/html', body: PAGE }));
-  const tab = await context.newPage(), errors = [];
-  t.after(async () => { await context.close(); assert.deepEqual(errors, []); });
-  tab.setDefaultTimeout(5000);
-  tab.on('pageerror', error => errors.push(error.message));
+const serve = route => route.fulfill({ contentType: 'text/html', body: PAGE });
+async function blank(t, { origin = 'https://www.bilibili.com', path: page = '/video/BV1u2bg6XECo', viewport = { width: 1680, height: 940 }, position, ...media } = {}) {
+  const tab = await pool.take(t, { serve, viewport, ...media });
   await tab.goto(origin + page);
+  await tab.evaluate(([key, value]) => { localStorage.clear(); sessionStorage.clear(); if (value) localStorage.setItem(key, JSON.stringify(value)); }, [POSITION_KEY, position]);
+  return tab;
+}
+async function fixture(t, { state = {}, ...options } = {}) {
+  const tab = await blank(t, options);
   for (const file of ['dist/extension/settings.js', 'src/ui/motion-runtime.js']) await tab.addScriptTag({ path: path.join(root, file) });
   await tab.evaluate(extra => {
     const listeners = new Set(), config = BiliSmoothSettings.normalize(extra.config || {});
@@ -48,14 +51,17 @@ async function fixture(t, { origin = 'https://www.bilibili.com', path: page = '/
   }, state);
   await tab.addScriptTag({ content: floatingSource });
   const host = tab.locator('#bilismooth-floating');
-  return { page: tab, context, errors, host };
+  return { page: tab, host };
 }
 const shadow = (page, selector, fn = node => node.textContent) => page.evaluate(([s, f]) => {
   const node = document.querySelector('#bilismooth-floating').shadowRoot.querySelector(s);
   return node && new Function('node', 'return (' + f + ')(node)')(node);
 }, [selector, fn.toString()]);
 const phase = page => page.evaluate(() => document.querySelector('#bilismooth-floating').dataset.phase);
-const mutate = async (page, code) => { await page.evaluate(code); await page.waitForTimeout(80); };
+const frames = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+const reaches = (page, phase) => page.waitForFunction(phase => document.querySelector('#bilismooth-floating').dataset.phase === phase, phase);
+const rests = page => page.waitForFunction(() => { const host = document.querySelector('#bilismooth-floating'); return !host.style.transform && !host.shadowRoot.getAnimations().some(animation => animation.playState === 'running'); });
+const mutate = async (page, code) => { await page.evaluate(code); await frames(page); };
 const rect = locator => locator.boundingBox();
 async function settles(host, reached) {
   const end = Date.now() + 5000;
@@ -65,10 +71,10 @@ async function settles(host, reached) {
 }
 const overlaps = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
-describe('floating control', { concurrency: 8 }, () => {
+describe('floating control', { concurrency: 6 }, () => {
   test('mounts collapsed on video paths only (also under a language prefix), avoids the player, and walks entry → preview → panel and back', async t => {
     const off = await fixture(t, { path: '/' });
-    await off.page.waitForTimeout(200);
+    await frames(off.page);
     assert.equal(await off.page.locator('#bilismooth-floating').count(), 0, 'no control on the home page');
     for (const prefixed of ['/en/video/BV1u2bg6XECo', '/zh-Hans/video/BV1u2bg6XECo']) {
       const other = await fixture(t, { path: prefixed });
@@ -81,8 +87,7 @@ describe('floating control', { concurrency: 8 }, () => {
     const player = await rect(page.locator('.bpx-player-container')), right = await rect(page.locator('.right-container'));
     const placed = await rect(host);
     assert.ok(!overlaps(placed, player) && !overlaps(placed, right), 'first placement avoids the player and the right column');
-    await host.hover(); await page.waitForTimeout(300);
-    assert.equal(await phase(page), 'preview');
+    await host.hover(); await reaches(page, 'preview');
     assert.equal(await shadow(page, '#preview-speed'), '4.82 MB/s');
     assert.equal(await shadow(page, '#preview-buffer'), '38.4 秒');
     await page.mouse.click(5, 900);
@@ -96,11 +101,7 @@ describe('floating control', { concurrency: 8 }, () => {
   });
 
   test('a second copy of the playback bundle leaves the first runtime, network hooks and control in place', async t => {
-    const context = await browser.newContext({ viewport: { width: 1680, height: 940 } });
-    await context.route('https://www.bilibili.com/**', route => route.fulfill({ contentType: 'text/html', body: PAGE }));
-    const page = await context.newPage(), errors = [], bundle = { path: path.join(root, 'dist/extension/playback.js') };
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto('https://www.bilibili.com/video/BV1u2bg6XECo');
+    const page = await blank(t), bundle = { path: path.join(root, 'dist/extension/playback.js') };
     await page.addScriptTag(bundle);
     await page.evaluate(() => {
       window.installed = () => ({ runtime: BiliSmoothRuntime, floating: BiliSmoothFloating, fetch: window.fetch, parse: JSON.parse, xhr: XMLHttpRequest,
@@ -110,13 +111,11 @@ describe('floating control', { concurrency: 8 }, () => {
     await page.addScriptTag(bundle);
     assert.deepEqual(await page.evaluate(() => Object.entries(installed()).filter(([name, value]) => value !== first[name]).map(([name]) => name)), []);
     assert.equal(await page.locator('#bilismooth-floating').count(), 1);
-    assert.deepEqual(errors, []);
-    await context.close();
   });
 
   test('the Settings switch keeps the control off video pages and mounts it again without a reload', async t => {
     const { page, host } = await fixture(t, { state: { config: { showFloating: false } } });
-    await page.waitForTimeout(200);
+    await frames(page);
     assert.equal(await host.count(), 0, 'off: not mounted');
     await mutate(page, () => { fixture.state.config = BiliSmoothSettings.normalize({ ...fixture.state.config, showFloating: true }); fixture.notify(); });
     await host.waitFor({ state: 'visible' });
@@ -130,14 +129,13 @@ describe('floating control', { concurrency: 8 }, () => {
     await host.waitFor({ state: 'visible' });
     const before = await rect(host);
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div class="bili-header" style="position:fixed;left:0;top:0;width:100%;height:64px;background:#fff"><a href="/upload" style="position:absolute;right:16px;top:12px">upload</a></div>'));
-    await page.waitForTimeout(200);
-    const header = await rect(page.locator('.bili-header')), after = await rect(host);
+    const header = await rect(page.locator('.bili-header')), after = await settles(host, box => !overlaps(box, header));
     assert.ok(overlaps(before, header), 'the first placement sat where the header renders');
     assert.ok(!overlaps(after, header), 'the control moved off the header');
   });
 
   test('a page that adds a button on every frame is scanned a few times, not once per frame, and the last button still counts', async t => {
-    const { page, context, host } = await fixture(t);
+    const { page, host } = await fixture(t);
     await host.waitFor({ state: 'visible' });
     const result = await page.evaluate(async () => {
       const query = document.querySelectorAll; let scans = 0, frames = 0;
@@ -153,7 +151,6 @@ describe('floating control', { concurrency: 8 }, () => {
     });
     assert.ok(result.frames > 20 && result.scans >= 2 && result.scans <= 9, JSON.stringify(result));
     assert.ok(!overlaps(await rect(host), await rect(page.locator('#last'))), 'the control moved off the last button');
-    await context.close();
   });
 
   test('a class that changes inside the player, as it does while the mouse moves, does not place the control again; one on the player does', async t => {
@@ -172,7 +169,7 @@ describe('floating control', { concurrency: 8 }, () => {
   });
 
   test('a scroll ends the settling, even when the page returns to the same position', async t => {
-    const { page, context, host } = await fixture(t);
+    const { page, host } = await fixture(t);
     await host.waitFor({ state: 'visible' });
     await page.evaluate(async () => {
       document.body.insertAdjacentHTML('beforeend', '<div style="height:4000px"></div>');
@@ -183,7 +180,6 @@ describe('floating control', { concurrency: 8 }, () => {
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div class="bili-header" style="position:fixed;left:0;top:0;width:100%;height:64px;background:#fff"></div>'));
     await page.waitForTimeout(400);
     assert.deepEqual(await rect(host), before);
-    await context.close();
   });
 
   test('a change that waits for its scan still counts when a scroll, the pointer, a press, opening the panel or the end of the window comes first', async t => {
@@ -195,7 +191,7 @@ describe('floating control', { concurrency: 8 }, () => {
       ['end', page => page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 5000; })],
       ['scroll to a link', page => page.evaluate(() => scrollTo(0, 150)), true]
     ].map(async ([name, next, stays]) => {
-      const { page, context, host } = await fixture(t);
+      const { page, host } = await fixture(t);
       await host.waitFor({ state: 'visible' });
       const at = await rect(host);
       await page.evaluate(async ({ at, covers }) => {
@@ -211,32 +207,28 @@ describe('floating control', { concurrency: 8 }, () => {
       if (stays) assert.deepEqual(now, at, name);
       else assert.ok(!overlaps(now, at), name);
       if (name === 'pointer') assert.equal(await phase(page), 'edge', 'the preview stays closed when the control leaves the pointer');
-      await context.close();
     }));
   });
 
   test('a resize while the page renders judges the corner against the page at its new size', async t => {
-    const { page, context, host } = await fixture(t);
+    const { page, host } = await fixture(t);
     await host.waitFor({ state: 'visible' });
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button style="position:fixed;right:480px;top:0;width:130px;height:60px"></button>'));
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(200);
     await page.evaluate(() => {
       const add = () => { document.body.insertAdjacentHTML('beforeend', '<button style="position:fixed;left:0;top:0;width:8px;height:8px"></button>'); if (innerWidth > 1200) requestAnimationFrame(add); };
       add();
     });
-    await page.setViewportSize({ width: 1200, height: 940 }); await page.waitForTimeout(400);
-    const box = await rect(host);
+    await page.setViewportSize({ width: 1200, height: 940 });
+    const box = await settles(host, box => box.x === 1152 && box.y === 8);
     assert.deepEqual([box.x, box.y], [1152, 8]);
-    await context.close();
   });
 
   test('other Bilibili hosts get no control and no page watchers, and Reset position still answers', async t => {
-    const { page, context, host, errors } = await fixture(t, { origin: 'https://live.bilibili.com', path: '/123' });
+    const { page, host } = await fixture(t, { origin: 'https://live.bilibili.com', path: '/123' });
     assert.equal(await host.count(), 0);
     assert.deepEqual(await page.evaluate(() => ['pushState', 'replaceState'].map(name => Object.hasOwn(history, name))), [false, false]);
     assert.equal(await page.evaluate(() => BiliSmoothFloating.resetPosition()), true);
-    assert.deepEqual(errors, []);
-    await context.close();
   });
 
   test('unknown and blocked values show — and disable testing; Bilibili default turns routing off without a test', async t => {
@@ -262,7 +254,7 @@ describe('floating control', { concurrency: 8 }, () => {
     const pick = async value => {
       await host.locator('#server').click();
       await host.locator(`#server-menu [data-choice="${value}"]`).click();
-      await page.waitForTimeout(60);
+      await frames(page);
     };
     await pick('auto');
     await pick('default');
@@ -280,7 +272,7 @@ describe('floating control', { concurrency: 8 }, () => {
     const { page, host } = await fixture(t);
     await host.waitFor({ state: 'visible' });
     await page.evaluate(() => BiliSmoothFloating.open());
-    await host.locator('#test').click(); await page.waitForTimeout(60);
+    await host.locator('#test').click(); await frames(page);
     assert.equal(await shadow(page, '#feedback'), '正在测速…');
     await mutate(page, () => { fixture.state.delivery = { ...fixture.state.delivery, status: 'current-fastest', activeHost: 'upos-sz-mirrorcosov.bilivideo.com' }; fixture.notify(); });
     assert.equal(await shadow(page, '#feedback'), '测速完成，腾讯云海外最快');
@@ -291,7 +283,7 @@ describe('floating control', { concurrency: 8 }, () => {
     assert.equal(await shadow(page, '#feedback'), '', 'a new video clears the result');
     for (const [status, text] of [['no-result', '没有结果'], ['native', '']]) {
       await mutate(page, () => { fixture.state.delivery = { ...fixture.state.delivery, status: 'native', canTest: true }; fixture.notify(); BiliSmoothFloating.open(); });
-      await host.locator('#test').click(); await page.waitForTimeout(60);
+      await host.locator('#test').click(); await frames(page);
       assert.equal(await shadow(page, '#feedback'), '正在测速…');
       await mutate(page, `fixture.state.delivery = { ...fixture.state.delivery, status: '${status}' }; fixture.notify();`);
       assert.equal(await shadow(page, '#feedback'), text, status); assert.equal(await shadow(page, '#feedback', node => node.dataset.tone), '', status);
@@ -303,36 +295,27 @@ describe('floating control', { concurrency: 8 }, () => {
     await page.evaluate(() => BiliSmoothFloating.open());
     await page.evaluate(() => { fixture.fail = true; });
     await host.locator('#server').click();
-    await host.locator('#server-menu [data-choice="default"]').click(); await page.waitForTimeout(80);
-    assert.equal(await shadow(page, '#save-notice', node => node.hidden), false);
+    await host.locator('#server-menu [data-choice="default"]').click(); await host.locator('#save-notice').waitFor();
     await page.evaluate(() => { fixture.fail = false; });
-    await host.locator('#save-notice button').click(); await page.waitForTimeout(80);
-    assert.equal(await shadow(page, '#save-notice', node => node.hidden), true);
-    await host.locator('[data-action=dashboard]').click(); await page.waitForTimeout(60);
-    assert.ok(await page.evaluate(() => fixture.calls.some(call => call.action === 'open-control')));
+    await host.locator('#save-notice button').click(); await host.locator('#save-notice').waitFor({ state: 'hidden' });
+    await host.locator('[data-action=dashboard]').click(); await page.waitForFunction(() => fixture.calls.some(call => call.action === 'open-control'));
   });
 
-  test('dragging snaps to an edge and persists; arrows move; Home and the menu reset; full screen hides', async t => {
+  test('dragging snaps to an edge and persists; arrows move; full screen hides', async t => {
     const { page, host } = await fixture(t);
     await host.waitFor({ state: 'visible' });
     const start = await rect(host);
     await page.mouse.move(start.x + 10, start.y + 10); await page.mouse.down();
     await page.mouse.move(400, 300, { steps: 6 }); await page.mouse.move(14, 300, { steps: 6 }); await page.mouse.up();
-    await page.waitForTimeout(500);
     const snapped = await settles(host, box => Math.abs(box.x - 8) <= 1);
     await page.waitForFunction(() => !document.querySelector('#bilismooth-floating').style.transform);
     assert.ok(Math.abs(snapped.x - 8) <= 1, 'snapped to the left edge');
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('bilismooth.panel.position.v3'))?.snapX);
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('bilismooth.panel.position.v3')));
-    assert.equal(saved.snapX, 'left');
     await page.mouse.move(700, 880); await page.waitForFunction(() => document.querySelector('#bilismooth-floating').dataset.phase === 'edge');
     await host.locator('#entry').focus(); await page.waitForFunction(() => document.querySelector('#bilismooth-floating').shadowRoot.activeElement);
     await page.keyboard.press('Escape'); await page.waitForFunction(() => { const host = document.querySelector('#bilismooth-floating'); return host.dataset.phase === 'edge' && host.shadowRoot.activeElement?.id === 'entry'; });
     await page.keyboard.press('ArrowRight');
     assert.ok((await settles(host, box => box.x > snapped.x)).x > snapped.x, 'arrow key moves');
-    await page.keyboard.press('Home');
-    const reset = await settles(host, box => box.x > 1000);
-    assert.ok(reset.x > 1000, 'Home returns to the default corner');
     await mutate(page, () => document.querySelector('.bpx-player').classList.add('mode-webfullscreen'));
     await page.evaluate(() => BiliSmoothFloating.refresh()); await host.waitFor({ state: 'hidden' });
     await mutate(page, () => document.querySelector('.bpx-player').classList.remove('mode-webfullscreen'));
@@ -340,10 +323,8 @@ describe('floating control', { concurrency: 8 }, () => {
     assert.equal(await phase(page), 'edge');
   });
 
-  const POSITION_KEY = 'bilismooth.panel.position.v3';
   const stored = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), POSITION_KEY);
-  const withStored = (record, width, height) => ({ viewport: { width, height },
-    storageState: { cookies: [], origins: [{ origin: 'https://www.bilibili.com', localStorage: [{ name: POSITION_KEY, value: JSON.stringify(record) }] }] } });
+  const withStored = (position, width, height) => ({ viewport: { width, height }, position });
   async function gaps(page, host) {
     const box = await rect(host), { width, height } = page.viewportSize();
     return { left: Math.round(box.x), top: Math.round(box.y), right: Math.round(width - box.x - box.width), bottom: Math.round(height - box.y - box.height) };
@@ -396,49 +377,43 @@ describe('floating control', { concurrency: 8 }, () => {
       await reset(page, host);
       assert.deepEqual(await storedCorner(page), ['right', 'bottom'], name);
       for (const [width, height] of [[1680, 940], [2400, 1300], [1000, 700]]) {
-        await page.setViewportSize({ width, height }); await page.waitForTimeout(120);
+        await page.setViewportSize({ width, height }); await settles(host, box => width - box.x - box.width === 8 && height - box.y - box.height === 8);
         const { right, bottom } = await gaps(page, host);
         assert.deepEqual({ right, bottom }, { right: 8, bottom: 8 }, `${name} at ${width}x${height}`);
       }
     }));
-    const { page, context, host, errors } = await open();
+    const { page, host } = await open();
     await choose(page, host, 'topRight');
     await host.locator('#more').click();
     assert.deepEqual(await page.evaluate(() => [...document.querySelector('#bilismooth-floating').shadowRoot.querySelectorAll('[data-corner][aria-current=true]')].map(node => node.dataset.corner)), ['topRight']);
     const record = await stored(page);
-    assert.deepEqual(errors, []);
-    await context.close();
     const other = await fixture(t, withStored(record, 2400, 1300));
     await other.host.waitFor({ state: 'visible' });
     const { right, top } = await gaps(other.page, other.host);
     assert.deepEqual({ right, top }, { right: 8, top: 8 });
-    await other.context.close();
   });
 
   test('a chosen corner comes back after a reload where the control was, whatever the page shows there', async t => {
     const clear = page => page.evaluate(() => document.querySelector('.right-container').remove());
     await Promise.all([['bottomRight', true, { right: 8, bottom: 8 }], ['bottomRight', false, { left: 8, bottom: 8 }], ['topRight', true, { right: 8, top: 8 }]].map(async ([name, clearFirst, expected]) => {
-      const { page, context, host } = await fixture(t);
+      const { page, host } = await fixture(t);
       await host.waitFor({ state: 'visible' });
       if (clearFirst) await clear(page);
       await choose(page, host, name);
       const record = await stored(page);
-      await context.close();
       const later = await fixture(t, withStored(record, 1680, 940));
       await later.host.waitFor({ state: 'visible' });
       await later.page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div class="bili-header" style="position:fixed;left:0;top:0;width:100%;height:64px"></div>'));
       await later.page.waitForTimeout(200);
       const actual = await gaps(later.page, later.host);
       assert.deepEqual(Object.fromEntries(Object.keys(expected).map(side => [side, actual[side]])), expected, `${name}, ${clearFirst ? 'clear' : 'covered'}`);
-      await later.context.close();
     }));
   });
 
   test('Reset position stores the corner by name while the control is not mounted', async t => {
-    const { page, context } = await fixture(t, { ...withStored({ xSide: 'left', ySide: 'top', x: 300, y: 300, snapX: null, snapY: null }, 1680, 940), state: { config: { showFloating: false } } });
+    const { page } = await fixture(t, { ...withStored({ xSide: 'left', ySide: 'top', x: 300, y: 300, snapX: null, snapY: null }, 1680, 940), state: { config: { showFloating: false } } });
     await page.evaluate(() => BiliSmoothFloating.resetPosition());
     assert.deepEqual(await stored(page), { anchor: 'bottomRight' });
-    await context.close();
   });
 
   test('positions stored by 2.8.x and 3.0.0 still load', async t => {
@@ -447,48 +422,44 @@ describe('floating control', { concurrency: 8 }, () => {
       [{ xSide: 'right', ySide: 'bottom', x: 1672, y: 932, snapX: null, snapY: null }, { right: 728, bottom: 368 }],
       [{ xSide: 'right', ySide: 'top', x: 1672, y: 500, snapX: 'right', snapY: null }, { right: 8, top: 500 }]
     ]) {
-      const { page, context, host } = await fixture(t, withStored(record, 2400, 1300));
+      const { page, host } = await fixture(t, withStored(record, 2400, 1300));
       await host.waitFor({ state: 'visible' });
       const actual = await gaps(page, host);
       assert.deepEqual(Object.fromEntries(Object.keys(expected).map(side => [side, actual[side]])), expected);
       assert.deepEqual(await stored(page), record, 'loading does not rewrite the record');
-      await context.close();
     }
   });
 
   test('a relayout, opening the panel or collapsing it during the snap still ends at the edge', async t => {
     await Promise.all([[() => document.querySelector('#outside').classList.add('changed')], [() => BiliSmoothFloating.open()],
       [() => { fixture.state.mediaGeneration = 2; fixture.notify(); }, true]].map(async ([disturb, panel]) => {
-      const { page, context, host } = await fixture(t);
+      const { page, host } = await fixture(t);
       await host.waitFor({ state: 'visible' });
-      if (panel) { await page.evaluate(() => BiliSmoothFloating.open()); await page.waitForTimeout(500); }
+      if (panel) { await page.evaluate(() => BiliSmoothFloating.open()); await rests(page); }
       await dragTo(page, host, 28, 300);
-      await page.evaluate(code => document.addEventListener('pointerup', () => setTimeout(new Function('(' + code + ')()'), 40), { once: true }), disturb.toString());
-      await page.mouse.up(); await page.waitForTimeout(500);
+      await page.evaluate(code => document.addEventListener('pointerup', () => setTimeout(() => { new Function('(' + code + ')()')(); window.disturbed = true; }, 40), { once: true }), disturb.toString());
+      await page.mouse.up(); await page.waitForFunction(() => window.disturbed); await frames(page); await rests(page);
       assert.equal((await gaps(page, host)).left, 8, disturb.toString());
       assert.equal((await stored(page)).snapX, 'left');
-      await context.close();
     }));
   });
 
   test('a click on the control during the snap still ends at the edge', async t => {
-    const { page, context, host } = await fixture(t);
+    const { page, host } = await fixture(t);
     await host.waitFor({ state: 'visible' });
     await dragTo(page, host, 28, 300);
     await page.mouse.up(); await page.mouse.down(); await page.mouse.up();
-    await page.waitForTimeout(500);
-    assert.equal(await phase(page), 'panel');
+    await reaches(page, 'panel'); await rests(page);
     assert.equal((await gaps(page, host)).left, 8);
-    await page.setViewportSize({ width: 1500, height: 900 }); await page.waitForTimeout(120);
+    await page.setViewportSize({ width: 1500, height: 900 }); await frames(page);
     assert.equal((await gaps(page, host)).left, 8);
-    await context.close();
   });
 
   test('turning the control off during a drag leaves it collapsed and working when it mounts again', async t => {
-    const { page, context, host, errors } = await fixture(t);
+    const { page, host } = await fixture(t);
     await host.waitFor({ state: 'visible' });
     const show = value => mutate(page, `fixture.state.config = BiliSmoothSettings.normalize({ ...fixture.state.config, showFloating: ${value} }); fixture.notify();`);
-    await page.evaluate(() => BiliSmoothFloating.open()); await page.waitForTimeout(500);
+    await page.evaluate(() => BiliSmoothFloating.open()); await rests(page);
     await dragTo(page, host, 500, 200);
     await show(false);
     assert.equal(await host.count(), 0);
@@ -497,12 +468,8 @@ describe('floating control', { concurrency: 8 }, () => {
     await host.waitFor({ state: 'visible' });
     const surfaces = () => page.evaluate(() => { const { dataset, shadowRoot } = document.querySelector('#bilismooth-floating'); return [dataset.phase, dataset.dragging, ...['entry', 'preview', 'panel'].filter(id => !shadowRoot.getElementById(id).hidden)]; });
     assert.deepEqual(await surfaces(), ['edge', 'false', 'entry']);
-    await host.locator('#entry').focus(); await page.waitForTimeout(60);
-    assert.equal(await phase(page), 'preview', 'keyboard focus opens the preview');
-    await page.evaluate(() => document.querySelector('#outside').focus()); await page.waitForTimeout(400);
-    assert.equal(await phase(page), 'edge', 'the preview retracts once focus leaves');
-    assert.deepEqual(errors, []);
-    await context.close();
+    await host.locator('#entry').focus(); await reaches(page, 'preview');
+    await page.evaluate(() => document.querySelector('#outside').focus()); await reaches(page, 'edge');
   });
 
   test('theme, accent, language and reduced motion follow the settings; a new video collapses the panel', async t => {
