@@ -63,12 +63,13 @@ test('a server measured only by a speed test shows its newest video sample of th
   const session = { hosts: [{ host: 'played', goodputBps: 9e6, ttfbMedianMs: 50, measuredAt: 1 }], races: [
     { at: 10, networkEpoch: 1, track: 'video', samples: [sample('tested', 786432, 1000), sample('played', 786432, 100), sample('failed', 0, 500, false)] },
     { at: 20, networkEpoch: 1, track: 'video', samples: [sample('tested', 786432, 500)] },
+    { at: 25, networkEpoch: 1, track: 'video', samples: [sample('tested', 4503, 200), sample('start-only', 4503, 200)] },
     { at: 30, networkEpoch: 1, track: 'audio', samples: [sample('audio-only', 65536, 100)] },
     { at: 40, networkEpoch: 0, track: 'video', samples: [sample('old-epoch', 786432, 100)] }] };
   const rows = serverMeasurements(session, 1);
   assert.equal(rows.get('played').goodputBps, 9e6, 'playback measurement wins');
   assert.deepEqual(rows.get('tested'), { host: 'tested', goodputBps: 786432 * 8000 / 500, ttfbMedianMs: 100, measuredAt: 20 });
-  for (const host of ['failed', 'audio-only', 'old-epoch']) assert.equal(rows.has(host), false, host);
+  for (const host of ['failed', 'start-only', 'audio-only', 'old-epoch']) assert.equal(rows.has(host), false, host);
   assert.equal(serverMeasurements(null, 1).size, 0);
 });
 
