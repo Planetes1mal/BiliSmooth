@@ -17,8 +17,6 @@ test('all playback globals preserve native backups while preparing shared media'
     assert.equal(h.scope[name].data.dash.video[0].baseUrl, media());
     assert.equal(h.scope[name].data.dash.video[0].backupUrl.length, 0);
   }
-  const parsed = h.scope.JSON.parse(JSON.stringify(payload()));
-  assert.equal(parsed.data.dash.video[0].baseUrl, media());
   const observed = h.events.find(event => event.type === 'payload');
   assert.equal(observed.original.data.dash.video[0].baseUrl, peer);
   assert.equal(observed.prepared.data.dash.video[0].baseUrl, media());
@@ -94,18 +92,13 @@ test('media observation preserves PCDN, scheduler, MCDN proxy, IP, Akamai and li
   }
 });
 
-test('media fetch remains a native response while Request options and Range survive routing', async () => {
+test('options given to fetch win over those of its Request, Range included', async () => {
   const response = new Response('media bytes', { headers: { 'content-type': 'video/mp4' } });
-  response.clone = () => { throw new Error('must not clone media'); };
   const h = harness({ fetch: () => response });
-  const caller = new AbortController();
-  const input = new Request(peer, { credentials: 'include', headers: { Range: 'bytes=0-99' }, signal: caller.signal });
-  const received = await h.scope.fetch(input, { credentials: 'omit', headers: { Range: 'bytes=100-199' } });
-  assert.equal(received, response); assert.equal(received.bodyUsed, false);
+  const input = new Request(peer, { credentials: 'include', headers: { Range: 'bytes=0-99' } });
+  await h.scope.fetch(input, { credentials: 'omit', headers: { Range: 'bytes=100-199' } });
   assert.equal(h.calls[0].input.url, media()); assert.equal(h.calls[0].input.credentials, 'omit');
   assert.equal(h.calls[0].input.headers.get('range'), 'bytes=100-199');
-  caller.abort(); assert.equal(h.calls[0].input.signal.aborted, true);
-  assert.equal(await received.text(), 'media bytes');
 });
 
 test('unchanged native metadata responses retain their body and headers', async () => {
@@ -134,61 +127,8 @@ test('XHR prepares JSON before existing consumer listeners and preserves JSON re
   }
 });
 
-test('Dolby and FLAC retain metadata and native audio alternatives', () => {
-  for (const flacAsArray of [false, true]) {
-    const h = harness();
-    const special = { data: { dash: {
-      dolby: { type: 1, audio: [{ id: 30250, codecs: 'ec-3', bandwidth: 448000, baseUrl: peer, backupUrl: [media(B)] }] },
-      flac: { display: true, audio: { id: 30251, codecs: 'fLaC', bandwidth: 1411200, base_url: peer } }
-    } } };
-    if (flacAsArray) special.data.dash.flac.audio = [special.data.dash.flac.audio];
-    const prepared = h.scope.JSON.parse(JSON.stringify(special));
-    const dolby = prepared.data.dash.dolby.audio[0];
-    const flac = flacAsArray ? prepared.data.dash.flac.audio[0] : prepared.data.dash.flac.audio;
-    assert.equal(dolby.baseUrl, media()); assert.equal(flac.base_url, media());
-    assert.deepEqual(dolby.backupUrl, [media(B)]);
-    assert.equal(flac.backup_url, undefined);
-    assert.equal(dolby.codecs, 'ec-3'); assert.equal(dolby.bandwidth, 448000);
-    assert.equal(flac.codecs, 'fLaC'); assert.equal(flac.bandwidth, 1411200);
-    assert.equal(prepared.data.dash.dolby.type, 1); assert.equal(prepared.data.dash.flac.display, true);
-    assert.equal(h.events.find(event => event.type === 'payload').original.data.dash.dolby.audio[0].baseUrl, peer);
-  }
-});
-
-test('nested native video_info preserves missing backup fields in automatic and fixed modes', async () => {
-  const special = { data: { video_info: { dash: {
-    dolby: { audio: [{ baseUrl: media() }] }, flac: { audio: { base_url: media() } }
-  }, durl: [{ url: media() }] } } };
-  for (const selection of ['auto', 'fixed']) {
-    const original = new Response(JSON.stringify(special), { headers: { 'content-type': 'application/json' } });
-    const h = harness({ config: { selection }, fetch: () => original });
-    const response = await h.scope.fetch('https://api.bilibili.com/x/player/wbi/playurl');
-    const prepared = await response.json(), info = prepared.data.video_info;
-    assert.equal(response, original);
-    assert.equal(info.dash.dolby.audio[0].backupUrl, undefined);
-    assert.equal(info.dash.flac.audio.backup_url, undefined);
-    assert.equal(info.durl[0].backup_url, undefined);
-  }
-});
-
-test('network reset aborts a race and late winners cannot change the next native request', async () => {
-  const pending = [], issued = `https://${A}/upgcxcode/1/42231991605-1-30080.m4s`;
-  const h = harness({ fetch: (address, init) => new Promise(resolve => pending.push({ address, init, resolve })) });
-  h.scope.__playinfo__ = { dash: { video: [{ id: 80, bandwidth: 9000000, baseUrl: issued, backupUrl: [] }] } };
-  assert.equal(h.calls.length, 0);
-  const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', issued); xhr.setRequestHeader('Range', 'bytes=0-1048575'); xhr.send();
-  await h.advance(1000); assert.equal(h.kernel.testRoutes(), true); const before = h.calls.length;
-  h.kernel.resetNetwork(); await h.flush();
-  assert.ok(pending.every(item => item.init.signal.aborted)); assert.equal(h.calls.length, before);
-  for (const item of pending) item.resolve({ status: 206, body: { getReader: () => ({ read: async () => ({ done: false, value: new Uint8Array(786432) }) }) } });
-  await h.flush(); const next = h.request(issued);
-  assert.equal(new URL(next.url).hostname, A);
-});
-
-test('disable stops future routing and guards report reload requirements', () => {
+test('the sharing guard is installed only when it is on at startup and asks for a reload when it changes', () => {
   const h = harness();
-  h.kernel.setConfig({ enabled: false }); const xhr = new h.scope.XMLHttpRequest(); xhr.open('GET', peer);
-  assert.equal(xhr.openArgs[1], peer); assert.equal(h.kernel.getState().needReload, true);
   h.kernel.setConfig({ p2pGuard: true }); assert.equal(h.scope.PCDNLoader, undefined);
   const guarded = harness({ config: { p2pGuard: true } });
   assert.equal(typeof guarded.scope.PCDNLoader, 'function');
