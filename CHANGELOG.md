@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.0.0 — 2026-12-28
+## 4.0.0 — 2026-12-30
 
 BiliSmooth 4.0.0 recovers from slow or silent servers much sooner, starts videos on a server that is known to be fast for you, and makes a fixed server really take effect.
 
