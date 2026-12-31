@@ -17,8 +17,10 @@ const timestampLabel = (now = new Date()) => now.toISOString().replace(/[-:]/g, 
 
 function createEvidenceOutput({ root, suite, args, env, announce = true, now } = {}) {
   if (!root || !suite) throw Error('createEvidenceOutput needs root and suite');
-  const label = runLabel(args, env) || timestampLabel(now);
-  const directory = path.join(root, 'local', 'runs', suite, label);
+  const chosen = runLabel(args, env), folder = path.join(root, 'local', 'runs', suite);
+  let label = chosen || timestampLabel(now);
+  if (!chosen && fs.existsSync(path.join(folder, label))) label += '-' + process.pid;
+  const directory = path.join(folder, label);
   if (fs.existsSync(directory)) throw Error('Evidence already exists at ' + directory + '; choose a new --label or BILISMOOTH_RUN_LABEL');
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(path.join(directory, '.run.json'), JSON.stringify({ suite, label, startedAt: new Date().toISOString() }, null, 2) + '\n', { flag: 'wx' });

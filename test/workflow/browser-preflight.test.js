@@ -13,8 +13,8 @@ test('a missing browser stops a check before it takes a label', async t => {
   const evidence = path.join(root, 'local/runs/xhr-order', label);
   t.after(() => Promise.all([browsers, evidence].map(folder => fs.rm(folder, { recursive: true, force: true }))));
   const result = spawnSync(process.execPath, ['scripts/check.mjs', 'xhr', `--label=${label}`],
-    { cwd: root, encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsers } });
+    { cwd: root, encoding: 'utf8', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsers, BILISMOOTH_CHROME: '' } });
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /Playwright's Chromium is missing, so nothing was run/);
+  assert.match(result.stderr, /No browser for the checks, so nothing was run\. Do not download one/);
   assert.equal(existsSync(evidence), false);
 });

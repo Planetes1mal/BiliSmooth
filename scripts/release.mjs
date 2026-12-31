@@ -1,4 +1,4 @@
-import { readFile, mkdir, mkdtemp, copyFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, mkdtemp, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +36,7 @@ export async function checkRelease({ root = ROOT, tag } = {}) {
   if (tag !== `v${version}`) fail(`Tag ${tag} does not match v${version}.`);
   if ([lock.version, lock.packages?.['']?.version, manifest.version].some(value => value !== version))
     fail('package.json, package-lock.json and manifest versions must match.');
-  const { date, notesPath } = extractReleaseNotes(changelog, version);
+  const { date, body: notes, notesPath } = extractReleaseNotes(changelog, version);
   let previousTag = null, commits = null;
   try {
     await git(['rev-parse', '--verify', 'HEAD'], root);
@@ -44,7 +44,7 @@ export async function checkRelease({ root = ROOT, tag } = {}) {
     if (previousTag) commits = (await git(['log', '--format=%h %s', `${previousTag}..HEAD`], root)).split('\n').filter(Boolean);
   } catch {}
   if (commits && !commits.length) fail(`No commits after ${previousTag}; release check needs a changed revision.`);
-  return { version, tag, date, notesPath, previousTag, commits };
+  return { version, tag, date, notesPath, notes, previousTag, commits };
 }
 
 async function verifyPackage(root = ROOT) {
@@ -172,7 +172,10 @@ async function main() {
   if (command === 'package') { console.log(JSON.stringify(await packageExtension(ROOT))); return; }
   if (command === 'verify-package') { await verifyPackage(); return; }
   const spec = await checkRelease(options);
-  if (command === 'check') console.log(JSON.stringify(spec));
+  if (command === 'check') {
+    await mkdir(BUILD, { recursive: true }); await writeFile(path.join(ROOT, spec.notesPath), spec.notes);
+    console.log(JSON.stringify({ ...spec, notes: undefined }));
+  }
   else if (command === 'publish') { if (options.draft) fail('publish does not accept --draft.'); await publish(spec, options); }
   else if (command === 'verify') await verify(spec, options);
   else fail('Use check, package, verify-package, publish or verify.');

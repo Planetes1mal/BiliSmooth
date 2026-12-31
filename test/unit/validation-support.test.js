@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import evidence from '../../scripts/lib/evidence.cjs';
+import local from '../../scripts/lib/local.cjs';
 const { createEvidenceOutput, assertBuildMatches, playbackStalls, redactReportUrls } = evidence;
 function workspace(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bilismooth-validation-'));
@@ -41,7 +43,7 @@ test('evidence runs land under local/runs/<suite>/<label> and existing evidence 
   const now = new Date('2026-11-08T07:02:13.200Z');
   const unlabeled = createEvidenceOutput({ ...options, args: [], now });
   assert.equal(path.basename(unlabeled), '20261108-070213');
-  assert.throws(() => createEvidenceOutput({ ...options, args: [], now }), /already exists/);
+  assert.equal(path.basename(createEvidenceOutput({ ...options, args: [], now })), `20261108-070213-${process.pid}`, 'a second run in the same second');
   assert.throws(() => createEvidenceOutput({ ...options, args: ['--label=bad label'] }), /label/);
 });
 
@@ -58,4 +60,14 @@ test('complete build verification detects stale non-UI inputs and any modified b
   fs.writeFileSync(path.join(root, 'core.js'), 'core');
   fs.writeFileSync(path.join(output, 'background.js'), 'changed');
   await assert.rejects(assertBuildMatches(root), /Built asset hash mismatch: background\.js/);
+});
+
+test('a linked worktree uses the long-lived folders of the main checkout', t => {
+  const root = fs.realpathSync(workspace(t)), main = path.join(root, 'main'), linked = path.join(root, 'linked');
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: main });
+  fs.mkdirSync(path.join(main, 'local/tools'), { recursive: true });
+  git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'test: start'); git('worktree', 'add', '-q', linked);
+  assert.equal(local.sharedFolder('tools', linked), path.join(main, 'local/tools'));
+  fs.mkdirSync(path.join(linked, 'local/tools'), { recursive: true });
+  assert.equal(local.sharedFolder('tools', linked), path.join(linked, 'local/tools'));
 });
