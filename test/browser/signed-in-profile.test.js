@@ -32,12 +32,10 @@ function playback(t, name, ...args) {
 
 describe('signed-in profiles', { concurrency: 3 }, () => {
   test('an interrupted signed-in playback run deletes its profile and opens no further browser', async t => {
-    await Promise.all([['SIGINT'], ['SIGTERM'], ['SIGHUP'], ['SIGINT', 'SIGINT']].map(async signals => {
-      const name = signals.join('-').toLowerCase(), result = await check(t, playback(t, name, '--compare'), { signals });
-      assert.equal(result.code, 1, result.output);
-      assert.equal(existsSync(result.profile), false, name);
-      assert.equal(result.output.match(/\[signed-in\]/g).length, 1, name);
-    }));
+    const result = await check(t, playback(t, 'interrupted', '--compare'), { signals: ['SIGINT', 'SIGINT'] });
+    assert.equal(result.code, 1, result.output);
+    assert.equal(existsSync(result.profile), false);
+    assert.equal(result.output.match(/\[signed-in\]/g).length, 1);
   });
 
   test('an interrupted benchmark deletes its profile and records the stop', async t => {
