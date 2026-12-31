@@ -185,6 +185,15 @@ test('a request just sent is judged by what its host measured, not as a silent o
   assert.equal(h.kernel.getState().session.lastRace.verdict, 'below-margin', '750 ms for a sample is no gain over 750 ms measured'); h.close();
 });
 
+test('two fragments that take longer to arrive than to play start a comparison before the average shows a shortfall', () => {
+  for (const [elapsedMs, trigger] of [[1200, 'lagging'], [1000, undefined]]) {
+    const h = harness(); h.advance(3000, { frames: true });
+    for (let i = 0; i < 2; i++) { h.buffer(20); const xhr = h.request(media(), `bytes=${i * 1200000}-${(i + 1) * 1200000 - 1}`); h.advance(elapsedMs, { frames: true }); xhr.progress(1200000); xhr.complete(1200000); }
+    h.buffer(20); h.request(media(), 'bytes=2400000-3599999');
+    assert.equal(h.kernel.getState().session.lastRace?.trigger, trigger, `${elapsedMs} ms for 1067 ms of video`); h.close();
+  }
+});
+
 test('a video that left a faster server tries it with one ordinary Range from a full buffer and follows it only when it is fast again', async () => {
   for (const scenario of ['fast again', 'still silent', 'slower now', 'from the cache', 'low buffer']) {
     const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking'); let at = 0, retry;
