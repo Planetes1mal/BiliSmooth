@@ -17,7 +17,7 @@ function bridge() {
       return callbacks[0]({ source: scope, origin: badOrigin ? 'https://evil.example' : scope.location.origin, data: { __biliSmooth: 'request', id: 'request', action, patch } });
     } };
 }
-test('a settings patch is validated before it reaches the page', async () => {
+test('a settings patch is validated before it reaches the session', async () => {
   const b = bridge(); await b.send('config', { enabled: false, pcdnHost: 'evil.example' });
   assert.deepEqual(b.calls[0], { enabled: false }); assert.equal(b.responses[0].ok, true);
 });

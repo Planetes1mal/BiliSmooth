@@ -554,7 +554,7 @@ test('first compositor submission can be observed before play while explicit pau
   const paused = harness({ rvfc: true, video: { paused: true, currentTime: 0, readyState: 1 } });
   paused.video.emit('pause'); paused.presentFrame(50, { presentedFrames: 1, mediaTime: 0 });
   assert.equal(paused.api.getState().startup.firstPresentedFrameAt, null);
-   assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.calls, []);
 });
 
 function framePlayer() {
