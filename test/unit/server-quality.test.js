@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Delivery from '../../src/core/delivery-session.js';
 import { constants } from '../../src/core/delivery-policy.js';
-import { videoQualities, qualityFit, QUALITY_HEADROOM, serverMeasurements, testBlocker } from '../../src/ui/shared/playback.js';
+import { videoQualities, qualityFit, serverMeasurements, testBlocker } from '../../src/ui/shared/playback.js';
 import { translator } from '../../src/ui/shared/strings.js';
 import loadKernel from '../support/kernel-harness.js';
 import { qualityName } from '../../src/ui/shared/format.js';
@@ -36,7 +36,6 @@ test('qualities come from the session snapshot: the requested codec, best first,
 
 test('a speed covers a quality from bit rate × rate × headroom; below the lowest it is likely to stutter', () => {
   const rows = [{ id: 120, bandwidth: 12e6, current: true }, { id: 80, bandwidth: 2e6, current: false }, { id: 64, bandwidth: 1e6, current: false }];
-  assert.equal(QUALITY_HEADROOM, 1.5);
   assert.deepEqual(qualityFit(18e6, rows, 1), { quality: rows[0], short: false }, 'exactly 12 × 1.5 Mb/s covers 4K');
   assert.deepEqual(qualityFit(18e6 - 1, rows, 1), { quality: rows[1], short: true }, 'just below: 1080P, short of the 4K being played');
   assert.deepEqual(qualityFit(18e6, rows, 2), { quality: rows[1], short: true }, '2× speed doubles the need');

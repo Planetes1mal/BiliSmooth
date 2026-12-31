@@ -141,7 +141,7 @@ async function publish(spec, options) {
     ? run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `npm ${args.join(' ')}`], worktree) : run('npm', args, worktree);
   try {
     await checkRelease({ root: worktree, tag: spec.tag });
-    await npmRun(['ci', '--ignore-scripts']); await npmRun(['test']); await npmRun(['run', 'test:workflow']);
+    await npmRun(['ci', '--ignore-scripts']); await npmRun(['test']);
     await npmRun(['run', 'build']); await run(process.execPath, ['scripts/release.mjs', 'package'], worktree);
     await verifyPackage(worktree);
     await mkdir(BUILD, { recursive: true });

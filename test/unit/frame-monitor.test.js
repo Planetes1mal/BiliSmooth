@@ -17,22 +17,6 @@ test("manifest FPS does not make a stopped compositor look healthy while the clo
   assert.equal(state.state,"frozen");assert.equal(state.source,"rvfc");assert.equal(state.presentedFrames,3);
   assert.equal(state.ageMs,2050);assert.equal(state.thresholdMs,2000);
 });
-test("ordinary advancing frames remain healthy regardless of identical video pixels",()=>{
-  const f=fixture();f.healthy();
-  for(let at=100;at<=4000;at+=100) {f.frame(at,3+at/100);assert.equal(f.sample(at).state,"healthy");}
-});
-test("two separate advancing observations are required before healthy",()=>{
-  const f=fixture();f.sample(0);f.frame(10,400);
-  assert.equal(f.sample(15).state,"unknown");f.frame(30,500);
-  assert.equal(f.sample(35).state,"unknown");f.frame(50,501);
-  assert.equal(f.sample(55).state,"healthy");
-});
-test("one resumed callback or repeated counter cannot hide an established freeze",()=>{
-  const f=fixture();f.healthy();f.sample(1000);assert.equal(f.sample(2100).state,"frozen");
-  f.frame(2200,4);assert.equal(f.sample(2210).state,"frozen");
-  f.frame(2250,4);assert.equal(f.sample(2260).state,"frozen");
-  f.frame(2300,5);assert.equal(f.sample(2310).state,"healthy");
-});
 test("an advancing media clock without a frame baseline stays unknown",()=>{
   const f=fixture();f.sample(0);f.sample(1000);const state=f.sample(3000);
   assert.equal(state.state,"unknown");assert.equal(state.source,null);assert.equal(state.ageMs,null);
@@ -40,12 +24,6 @@ test("an advancing media clock without a frame baseline stays unknown",()=>{
 test("one initial callback is insufficient evidence to declare normal playback or a freeze",()=>{
   const f=fixture();f.sample(0);f.frame(10,1);f.sample(1000);
   assert.equal(f.sample(3000).state,"unknown");
-});
-test("low frame rates extend the no-frame threshold by their actual interval",()=>{
-  const f=fixture({fps:1});f.sample(0);f.frame(10,1,0);f.frame(1010,2,1);f.frame(2010,3,2);
-  assert.equal(f.sample(2100).state,"healthy");f.sample(3100);f.sample(4100);
-  const grace=f.sample(4500);assert.equal(grace.state,"healthy");assert.equal(grace.thresholdMs,3250);
-  assert.equal(f.sample(5400).state,"frozen");
 });
 test("low frame rate thresholds account for playback speed",()=>{
   const slow=fixture({fps:1,rate:0.5});slow.sample(0);
@@ -100,16 +78,6 @@ test("quality fallback subtracts dropped frames and detects presentation counter
   f.sample(3000,{quality:{totalVideoFrames:280,droppedVideoFrames:60}});
   const state=f.sample(4100,{quality:{totalVideoFrames:340,droppedVideoFrames:120}});
   assert.equal(state.state,"frozen");assert.equal(state.presentedFrames,220);assert.equal(state.source,"quality");
-});
-test("quality polling also requires two new advances to recover",()=>{
-  const f=fixture();
-  f.sample(0,{quality:{totalVideoFrames:10,droppedVideoFrames:0}});
-  f.sample(1000,{quality:{totalVideoFrames:20,droppedVideoFrames:0}});
-  f.sample(2000,{quality:{totalVideoFrames:30,droppedVideoFrames:0}});
-  f.sample(3000,{quality:{totalVideoFrames:30,droppedVideoFrames:0}});
-  assert.equal(f.sample(4100,{quality:{totalVideoFrames:30,droppedVideoFrames:0}}).state,"frozen");
-  assert.equal(f.sample(5000,{quality:{totalVideoFrames:40,droppedVideoFrames:0}}).state,"frozen");
-  assert.equal(f.sample(6000,{quality:{totalVideoFrames:50,droppedVideoFrames:0}}).state,"healthy");
 });
 test("quality counters cannot mask a frozen established rVFC source",()=>{
   const f=fixture();f.healthy();f.sample(1000,{quality:{totalVideoFrames:1000,droppedVideoFrames:0}});

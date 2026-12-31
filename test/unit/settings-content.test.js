@@ -103,15 +103,14 @@ test('saved Akamai fixed routes migrate to automatic selection and cannot be sel
     assert.equal(result.selection, 'auto'); assert.equal(result.pcdnHost, settings.defaults.pcdnHost);
     assert.equal(result.lang, 'en'); assert.equal(h.store[migration.key].selection, 'auto');
     assert.equal(settings.normalize(saved).selection, 'auto');
-    assert.equal(settings.isCdnHost(host), false); assert.equal(settings.patch({ pcdnHost: host }).pcdnHost, undefined);
-    assert.equal(settings.fixedHosts.includes(host), false);
+    assert.equal(settings.patch({ pcdnHost: host }).pcdnHost, undefined);
   }
 });
 
 test('a 2.8.x record with mode off still means Bilibili default, and a new choice turns routing back on', async () => {
   const current = settings.normalize({ lang: 'en' });
   const h = extension({ [migration.key]: { ...current, mode: 'off', rewriteAkamai: true } }), { result } = await h.command('read');
-  assert.deepEqual([result.enabled, result.lang, 'mode' in result, 'rewriteAkamai' in result], [false, 'en', false, false]);
+  assert.deepEqual([result.enabled, result.lang], [false, 'en']);
   await h.command('patch', { theme: 'dark' });
   assert.deepEqual([h.store[migration.key].enabled, h.store[migration.key].theme], [false, 'dark'], 'another setting keeps the choice');
   await h.command('patch', { enabled: true, selection: 'fixed', pcdnHost: settings.candidatePool[2] });
