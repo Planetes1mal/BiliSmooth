@@ -1,3 +1,4 @@
+import { constants } from '../../core/delivery-policy.js';
 import { finite } from './format.js';
 
 export function projectPlayback(view, connected = true, now = Date.now()) {
@@ -86,7 +87,7 @@ export function serverMeasurements(session, networkEpoch) {
   for (const race of Array.isArray(session?.races) ? session.races : []) {
     if (race?.track === 'audio' || !finite(race?.at) || finite(networkEpoch) && finite(race.networkEpoch) && race.networkEpoch !== networkEpoch) continue;
     for (const sample of Array.isArray(race.samples) ? race.samples : []) {
-      if (!sample?.ok || !sample.host || rows.has(sample.host) || !finite(sample.bytes) || !finite(sample.elapsedMs) || sample.elapsedMs <= 0) continue;
+      if (!sample?.ok || !sample.host || rows.has(sample.host) || !(sample.bytes >= constants.THROUGHPUT_TRUST_MIN_BYTES) || !finite(sample.elapsedMs) || sample.elapsedMs <= 0) continue;
       if (tested.get(sample.host)?.measuredAt >= race.at) continue;
       tested.set(sample.host, { host: sample.host, goodputBps: sample.bytes * 8000 / sample.elapsedMs,
         ttfbMedianMs: finite(sample.firstByteMs) ? sample.firstByteMs : null, measuredAt: race.at });

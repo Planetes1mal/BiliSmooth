@@ -53,14 +53,16 @@ export function createDeliveryMonitor({ root, document, now, wallNow, config, ac
       if (!range || seeking && !(request.startedAt >= seekingAt - C.DELIVERY_TICK_MS)) continue;
       const rangeBytes = Number(range[2]) - Number(range[1]) + 1, raced = row.raced.has(key);
       if (request.bytes >= rangeBytes || returnPath().watch(request, key, rangeBytes)) continue;
-      request.quiet = !raced && at - request.lastByteAt > C.DELIVERY_TICK_MS && rangeBytes >= C.STUCK_RANGE_MIN_BYTES;
+      const kind = request.representationKind, opening = kind === 'video' && evidence.startupPending;
+      const buffer = kind === 'video' && !watchedVideo.readyState ? 0 : evidence.buffer;
+      request.quiet = !raced && at - request.lastByteAt > C.DELIVERY_TICK_MS && (opening || rangeBytes >= C.STUCK_RANGE_MIN_BYTES);
       const rate = request.firstByteAt === null ? 0 : request.bytes * 8000 / Math.max(1, at - request.firstByteAt);
-      const measured = ledger.measurementFor(session.cid, request.host), kind = request.representationKind;
+      const measured = ledger.measurementFor(session.cid, request.host);
       const requiredBps = delivery.get(request.originalUrl)?.bandwidth || 0;
-      const trigger = decide({ kind, idleMs: at - request.lastByteAt, rangeBytes,
+      const trigger = decide({ kind, opening, idleMs: at - request.lastByteAt, rangeBytes,
         transferMs: request.firstByteAt === null ? 0 : at - request.firstByteAt, loadedBytes: request.bytes,
         goodputBps: rate, remainingMs: rate > 0 ? (rangeBytes - request.bytes) * 8000 / rate : Infinity,
-        bufferWallSeconds: evidence.buffer / evidence.rate, requiredBps: requiredBps * evidence.rate,
+        bufferWallSeconds: buffer / evidence.rate, requiredBps: requiredBps * evidence.rate,
         recent: { bytes: measured?.recentBytes || 0, elapsedMs: measured?.recentMs || 0, goodputBps: measured?.recentBps ?? null,
           behind: behindCount(measured?.paces, evidence.rate) },
         now: wallNow(), failedAt: row.failures.filter(failure => failure.host === request.host).map(failure => failure.at) });
