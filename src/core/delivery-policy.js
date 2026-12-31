@@ -23,7 +23,7 @@ export const constants = Object.freeze({
   RETURN_REST_MS: 10000, RETURN_BUFFER_SECONDS: 20
 });
 export function decide(input) {
-  const { kind = 'video', idleMs, rangeBytes, transferMs, loadedBytes, goodputBps, remainingMs,
+  const { kind = 'video', opening = false, idleMs, rangeBytes, transferMs, loadedBytes, goodputBps, remainingMs,
     bufferWallSeconds, recent, requiredBps, now, failedAt } = input;
   const silent = idleMs >= constants.STUCK_SILENT_MS && bufferWallSeconds < constants.STUCK_BUFFER_SECONDS;
   const deliveryStuck = (transferMs >= constants.STUCK_TRANSFER_MIN_MS || loadedBytes >= constants.STUCK_LOADED_MIN_BYTES)
@@ -31,7 +31,7 @@ export function decide(input) {
     && remainingMs > constants.STUCK_REMAINING_MIN_MS
     && remainingMs > (bufferWallSeconds - constants.COMPLETION_RESERVE_SECONDS) * 1000;
   const minimumBytes = kind === 'audio' ? constants.STUCK_AUDIO_RANGE_MIN_BYTES : constants.STUCK_RANGE_MIN_BYTES;
-  if (rangeBytes >= minimumBytes && (silent || deliveryStuck)) return 'stuck';
+  if ((opening || rangeBytes >= minimumBytes) && (silent || deliveryStuck)) return 'stuck';
   if (kind === 'audio') return null;
   if ((recent.bytes >= constants.THROUGHPUT_RECENT_BYTES || recent.elapsedMs >= constants.THROUGHPUT_RECENT_MS)
     && recent.goodputBps !== null && recent.goodputBps < requiredBps * constants.SHORTFALL_RATE_FACTOR

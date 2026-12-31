@@ -146,6 +146,39 @@ test('a win over a silent server moves the whole video only to a server fast eno
   }
 });
 
+test('an opening video whose first Range stays silent is moved although the audio is already buffered', async () => {
+  for (const paused of [false, true]) for (const [name, range, readyState, buffered, sample] of [
+    ['start of the file', 'bytes=0-1007', 0, 20, 'bytes=0-1007'], ['index', 'bytes=1008-5119', 1, 0, 'bytes=1008-5119'],
+    ['start and pictures in one Range', 'bytes=0-1048575', 0, 20, 'bytes=0-786431'], ['first pictures', 'bytes=5120-1053695', 1, 0, 'bytes=5120-791551']]) {
+    const h = harness({ initial: { paused, readyState, currentTime: 0 } }), text = `${name}, paused ${paused}`, small = sample === range; let retry;
+    h.buffer(0); const sound = h.request(audio(), 'bytes=1729-67208'); h.advance(100, { move: false }); sound.progress(65480); sound.complete(65480); h.buffer(buffered);
+    h.request(media(), range, () => { retry = h.request(media(), range); });
+    h.advance(900, { move: false }); await h.flush(); assert.equal(h.pending.length, 0, text + ': not before a second of silence');
+    h.advance(350, { move: false }); await h.flush(); assert.equal(h.pending.length, 2, text);
+    assert.ok(h.pending.every(item => item.init.headers.Range === sample && item.init.cache === (small ? 'reload' : 'no-store')), text);
+    h.advance(200, { move: false }); await h.deliver(h.pending[0]); await h.deliver(h.pending[1]);
+    const winner = new URL(h.pending[0].url).hostname; assert.equal(new URL(retry.url).hostname, winner, text); retry.progress(1048576); retry.complete(1048576);
+    assert.equal(h.kernel.getState().session.switches[0].scope, small ? 'fragment' : 'video', text + ': a few kilobytes prove no speed');
+    const history = JSON.parse([...h.store].find(([key]) => key.startsWith('bilismooth.delivery-history.v2.'))[1]).rows;
+    assert.equal(history.some(row => row.meanBps), !small, text + ': and rate no server');
+    let moved; const later = 'bytes=1053696-2102271', next = h.request(media(), later, () => { moved = h.request(media(), later); });
+    h.advance(1250, { move: false }); assert.equal(new URL((small ? moved : next).url).hostname, winner, text + ': the next silent Range follows the winner');
+    assert.equal(h.pending.length, 2, text + ': one comparison'); h.close();
+  }
+});
+
+test('an opening video that only starts slowly keeps its server and its request', async () => {
+  for (const firstByteMs of [900, 1100, 2000, 3000]) {
+    const h = harness({ initial: { paused: false, readyState: 0, currentTime: 0 } }), text = `${firstByteMs} ms`; let retried = false; h.buffer(20);
+    const xhr = h.request(media(), 'bytes=0-1007', () => { retried = true; });
+    h.advance(firstByteMs, { move: false }); await h.flush(); assert.equal(h.pending.length, firstByteMs < 1000 ? 0 : 2, text);
+    xhr.progress(1008); xhr.complete(1008); for (const item of h.pending) await h.deliver(item);
+    const { session } = h.kernel.getState();
+    assert.equal(retried, false, text); assert.equal(session.switchCount, 0, text); assert.equal(session.lastRace?.verdict ?? 'current-fastest', 'current-fastest', text);
+    assert.equal(new URL(h.request(media(), 'bytes=1008-5119').url).hostname, A, text); h.close();
+  }
+});
+
 test('a comparison without a working answer leaves the Range open for the next one', async () => {
   const h = harness({ initial: preparing }); h.buffer(0); h.video.emit('loadedmetadata'); h.video.emit('seeking');
   h.request(media(), undefined, () => {}); h.advance(1000, { move: false }); await h.flush(); h.pending[0].resolve({ status: 403 }); h.pending[1].resolve({ status: 403 }); await h.flush();

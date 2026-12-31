@@ -35,6 +35,7 @@ BiliSmooth 4.0.0 recovers from slow or silent servers much sooner, starts videos
 
 ### Fixed
 
+- A new video could stay black for a long time when the first server did not answer ([#59](https://github.com/Planetes1mal/BiliSmooth/pull/59)).
 - A video could start on a much slower server than the one Bilibili offered ([#36](https://github.com/Planetes1mal/BiliSmooth/pull/36)).
 - A short fault could leave the whole video on a slow server ([#47](https://github.com/Planetes1mal/BiliSmooth/pull/47)).
 - Playback was not rescued while a preview or another video was loading on the same page ([#42](https://github.com/Planetes1mal/BiliSmooth/pull/42)).
