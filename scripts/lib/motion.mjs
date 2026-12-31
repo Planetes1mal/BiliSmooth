@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 export async function buildMotion() {
-  const result = await build({ absWorkingDir: root, entryPoints: ['src/ui/motion-entry.js'], bundle: true,
+  const result = await build({ absWorkingDir: root, entryPoints: ['src/ui/motion-entry.js'], bundle: true, preserveSymlinks: true,
     format: 'iife', platform: 'browser', target: ['chrome120'], minify: true, write: false, metafile: true,
     legalComments: 'inline', define: { 'process.env.NODE_ENV': '"production"' } });
   const inputFiles = ['src/ui/motion-entry.js', 'scripts/lib/motion.mjs', 'package-lock.json', ...Object.keys(result.metafile.inputs)];

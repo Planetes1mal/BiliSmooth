@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename, lstat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, lstat, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { extractReleaseNotes } from './lib/changelog.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const inside = relative => {
   const target = path.resolve(root, relative);
-  if (!target.startsWith(path.resolve(root) + path.sep)) throw new Error('Build target outside workspace');
+  if (!target.startsWith(path.resolve(root) + path.sep)) throw new Error('Build target outside workspace: ' + target);
   return target;
 };
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -17,7 +17,7 @@ const pkg = JSON.parse(await readFile(inside('package.json'), 'utf8'));
 const motionInputs = await buildMotion();
 const sourceSha256 = {};
 async function bundle(entry, globalName) {
-  const result = await build({ absWorkingDir: root, entryPoints: [entry], bundle: true, format: 'iife', platform: 'browser',
+  const result = await build({ absWorkingDir: root, entryPoints: [entry], bundle: true, preserveSymlinks: true, format: 'iife', platform: 'browser',
     target: ['chrome120'], write: false, metafile: true, legalComments: 'none', charset: 'utf8', loader: { '.css': 'text', '.svg': 'text' },
     ...(globalName ? { globalName } : {}), define: { __BILISMOOTH_VERSION__: JSON.stringify(pkg.version) } });
   for (const input of Object.keys(result.metafile.inputs)) sourceSha256[input] = hash(await readFile(inside(input)));
@@ -81,6 +81,7 @@ try {
   await mkdir(path.dirname(backup), { recursive: true }); await rename(out, backup);
 } catch (error) { if (error.code !== 'ENOENT') throw error; }
 await rename(stage, out);
+if (backup) await rm(backup, { recursive: true, force: true });
 await mkdir(inside('local/build'), { recursive: true });
 await writeFile(inside(releaseNotes.notesPath), releaseNotes.body);
-console.log(JSON.stringify({ version: pkg.version, output: out, files: outputs.size, previousBuild: backup }));
+console.log(JSON.stringify({ version: pkg.version, output: out, files: outputs.size }));
